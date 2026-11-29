@@ -21,6 +21,7 @@ vi.mock('@/shared/firebase/firestore-driver', () => ({
   loadProjects: vi.fn(),
   saveProject: vi.fn(),
   saveProjectImmediate: vi.fn(),
+  saveProjectUpdateImmediate: vi.fn(),
   deleteProject: vi.fn(),
   cancelPendingSaves: vi.fn(),
   cancelPendingProjectSaves: vi.fn(),

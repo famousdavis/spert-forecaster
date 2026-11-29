@@ -31,6 +31,7 @@ import {
   CLEARABLE_PROJECT_FIELDS,
   SAVE_DEBOUNCE_MS,
   saveProject,
+  saveProjectUpdateImmediate,
   saveSettings,
   loadProjects,
   loadOwnedProjectIds,
@@ -175,6 +176,59 @@ describe('saveProject → setDoc({ mergeFields }) write', () => {
     expect(payload).not.toHaveProperty('members')
     expect(options.mergeFields).not.toContain('owner')
     expect(options.mergeFields).not.toContain('members')
+  })
+})
+
+// v0.54.2 (f2a): an import's update of a project already in the cloud. It used
+// saveProjectImmediate's full setDoc, writing owner and members from this
+// browser's last snapshot: a stale copy re-admitted a member removed elsewhere,
+// and could re-orphan a project just transferred to the importer. It now writes
+// saveProject's mask, at once, and never owner or members.
+describe('saveProjectUpdateImmediate → setDoc({ mergeFields }) write, sent at once', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    mockSetDoc.mockReset().mockResolvedValue(undefined)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('writes without waiting, and never owner or members, whatever the cached copy holds (known-bad: a full setDoc of the cached ownership)', async () => {
+    // The pre-transfer view: no owner, the importer an editor, a removed member still listed.
+    await saveProjectUpdateImmediate('p1', makeProjectDoc({ owner: '', members: { u1: 'editor', removed: 'viewer' } }))
+    expect(mockSetDoc).toHaveBeenCalledTimes(1)
+    const [, payload, options] = mockSetDoc.mock.calls[0] as [unknown, Record<string, unknown>, { mergeFields?: string[] } | undefined]
+    expect(options?.mergeFields).toBeDefined()
+    expect(payload).not.toHaveProperty('owner')
+    expect(payload).not.toHaveProperty('members')
+    expect(options!.mergeFields).not.toContain('owner')
+    expect(options!.mergeFields).not.toContain('members')
+  })
+
+  it('writes exactly what the debounced save writes for the same document', async () => {
+    const data = makeProjectDoc({ projectStartDate: '2026-02-01', members: { u2: 'editor' } })
+    await saveProjectUpdateImmediate('p1', data)
+    saveProject('p1', data)
+    await flushDebounce()
+    expect(mockSetDoc).toHaveBeenCalledTimes(2)
+    const [now, debounced] = mockSetDoc.mock.calls.map(([, payload, options]) => [payload, options])
+    expect(now).toEqual(debounced)
+  })
+
+  it('the mask plus owner and members is every allowlisted project field: sixteen, no more, no fewer', () => {
+    // Exhaustive both ways at compile time: a key missing from FirestoreProjectDoc, or one
+    // FirestoreProjectDoc has and this lacks, fails `npm run typecheck`.
+    const ALL_PROJECT_FIELDS: Record<keyof FirestoreProjectDoc, true> = {
+      name: true, unitOfMeasure: true, sprintCadenceWeeks: true,
+      projectStartDate: true, projectFinishDate: true, firstSprintStartDate: true,
+      productivityAdjustments: true, milestones: true, sprints: true,
+      createdAt: true, updatedAt: true, owner: true, members: true,
+      _originRef: true, _changeLog: true, schemaVersion: true,
+    }
+    const keys = Object.keys(ALL_PROJECT_FIELDS)
+    expect(keys).toHaveLength(16)
+    expect(PROJECT_MERGE_FIELDS).toHaveLength(14)
+    expect(new Set([...PROJECT_MERGE_FIELDS, 'owner', 'members'])).toEqual(new Set(keys))
   })
 })
 
