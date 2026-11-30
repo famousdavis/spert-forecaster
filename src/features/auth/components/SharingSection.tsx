@@ -22,6 +22,7 @@ import {
 } from '@/shared/firebase/firestore-invitations'
 import { callSendInvitationEmail } from '@/shared/firebase/callables'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
+import { SharingMemberList } from './SharingMemberList'
 import { useRowRemovalFocus } from '@/shared/hooks/useRowRemovalFocus'
 import { INVITATIONS_ENABLED } from '@/lib/feature-flags'
 import type {
@@ -259,41 +260,13 @@ export function SharingSection({ projectId, projectName }: SharingSectionProps) 
 
       {/* Member list */}
       {ownerStatus !== 'error' && members.length > 0 && (
-        <div className="space-y-1">
-          {members.map((member) => (
-            <div key={member.uid} className="flex items-center gap-2 text-sm py-1">
-              <span className="text-spert-text dark:text-gray-200 truncate flex-1">
-                {member.displayName || member.email}
-                {member.uid === user.uid && <span className="text-xs text-spert-text-muted"> (you)</span>}
-              </span>
-              {member.role === 'owner' ? (
-                <span className="text-xs text-spert-text-muted dark:text-gray-400 px-2">Owner</span>
-              ) : isOwner ? (
-                <>
-                  <select
-                    name="memberRole"
-                    aria-label={`Role for ${member.displayName || member.email}`}
-                    value={member.role}
-                    onChange={(e) => handleRoleChange(member.uid, e.target.value as ProjectRole)}
-                    className="text-xs border border-spert-border dark:border-gray-600 rounded px-1 py-0.5 bg-white dark:bg-gray-700 text-spert-text dark:text-gray-200 cursor-pointer"
-                  >
-                    <option value="editor">Editor</option>
-                    <option value="viewer">Viewer</option>
-                  </select>
-                  <button
-                    onClick={() => handleRemove(member.uid)}
-                    className="text-xs text-red-500 hover:text-red-700 cursor-pointer px-1"
-                    title="Remove member"
-                  >
-                    Remove
-                  </button>
-                </>
-              ) : (
-                <span className="text-xs text-spert-text-muted dark:text-gray-400 px-2 capitalize">{member.role}</span>
-              )}
-            </div>
-          ))}
-        </div>
+        <SharingMemberList
+          members={members}
+          currentUid={user.uid}
+          isOwner={isOwner}
+          onRoleChange={handleRoleChange}
+          onRemove={handleRemove}
+        />
       )}
 
       {/* Add member form (owner only) */}

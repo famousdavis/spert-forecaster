@@ -2,7 +2,7 @@
 // Licensed under the GNU General Public License v3.0.
 // See LICENSE file in the project root for full license text.
 
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 // Lesson 69 / mock pattern mirrored from profileWrites.test.ts: hoist spies
 // via vi.hoisted so they exist before vi.mock factories execute.
@@ -25,13 +25,25 @@ const missing = (): MockSnap => ({
   data: () => undefined,
 })
 
+// v0.54.2 (F1): `doc` throws as the SDK's does. The SDK joins its arguments,
+// drops EMPTY segments, and throws `invalid-argument` synchronously when the
+// count left is odd — so `doc(db, profiles, '')` and `doc(db, profiles, 'a/b')`
+// throw, and `doc(db, profiles, '[deleted-user]')` does not. A fake that never
+// throws made a held-project test pass on the broken code: `''` became the
+// unconfigured key `spertforecaster_profiles/`, whose read merely rejected
+// inside `allSettled`. Calibrated against the real SDK by the first test in
+// "a held project" below.
 const spies = vi.hoisted(() => ({
-  docSpy: vi.fn((_db: unknown, col: string, uid: string) => ({
-    __ref: true,
-    col,
-    uid,
-    path: `${col}/${uid}`,
-  })),
+  docSpy: vi.fn((_db: unknown, col: string, uid: string) => {
+    const segments = [col, uid].join('/').split('/').filter((s) => s.length > 0)
+    if (segments.length % 2 !== 0) {
+      throw Object.assign(
+        new Error(`Invalid document reference. Document references must have an even number of segments, but ${segments.join('/')} has ${segments.length}.`),
+        { code: 'invalid-argument' }
+      )
+    }
+    return { __ref: true, col, uid, path: segments.join('/') }
+  }),
   // getDoc is configured per-test via the snapMap below.
   getDocSpy: vi.fn(),
 }))
@@ -326,5 +338,73 @@ describe('getProjectMembers — W4: profiles and roles are shown as text only', 
     dispatch.set(PROJECT_KEY, { kind: 'fulfilled', snap: fulfilled({ owner: 'owner-uid', members: 'abc' }) })
     dispatch.set(profileKey('owner-uid'), { kind: 'fulfilled', snap: fulfilled({ displayName: 'Owner', email: 'o@x.com' }) })
     expect(await getProjectMembers(PROJECT_ID)).toEqual([{ uid: 'owner-uid', email: 'o@x.com', displayName: 'Owner', role: 'owner' }])
+  })
+})
+
+describe('getProjectMembers — a held project (v0.54.2, F1)', () => {
+  // The only ids the calibration needs: the empty owner a hold writes, the deletion
+  // sentinel, a members key holding '/', and two ordinary-looking controls.
+  const CALIBRATION_IDS = ['abc', '', '[deleted-user]', 'a/b', ' ', '//']
+
+  // Restored in afterEach, never inline: an inline restore is skipped when an
+  // assertion before it fails, and the next test then counts that test's warnings.
+  let warnSpy: ReturnType<typeof vi.spyOn>
+  beforeEach(() => { warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {}) })
+  afterEach(() => { warnSpy.mockRestore() })
+
+  it('the fake `doc` throws exactly when the real SDK does (calibration; no read is issued, so no network)', async () => {
+    const actual = await vi.importActual<typeof import('firebase/firestore')>('firebase/firestore')
+    const { initializeApp } = await import('firebase/app')
+    const app = initializeApp({ projectId: 'calibration-no-network', apiKey: 'x', appId: 'x' }, 'sharing-calibration')
+    const realDb = actual.initializeFirestore(app, { localCache: actual.memoryLocalCache() })
+    const throws = (make: () => unknown) => { try { make(); return 'ok' } catch (e) { return (e as { code?: string }).code } }
+    const real = CALIBRATION_IDS.map((id) => throws(() => actual.doc(realDb, 'spertforecaster_profiles', id)))
+    const fake = CALIBRATION_IDS.map((id) => throws(() => docSpy({}, 'spertforecaster_profiles', id)))
+    expect(real).toEqual(['ok', 'invalid-argument', 'ok', 'invalid-argument', 'ok', 'invalid-argument'])
+    expect(fake).toEqual(real)
+  })
+
+  it.each([
+    ['an empty owner (what a hold writes)', ''],
+    ['no owner field', undefined],
+    ['an owner that is not text', 42],
+    ['the deletion sentinel', '[deleted-user]'],
+  ])('%s: the member list still loads, under a held owner row, and the owner is never read (known-bad: the owner-first doc() threw out of the map)', async (_label, owner) => {
+    dispatch.set(PROJECT_KEY, {
+      kind: 'fulfilled',
+      snap: fulfilled({ ...(owner === undefined ? {} : { owner }), members: { 'mem-a': 'editor', 'mem-b': 'viewer' } }),
+    })
+    dispatch.set(profileKey('mem-a'), { kind: 'fulfilled', snap: fulfilled({ email: 'a@x.com', displayName: 'A Member' }) })
+    dispatch.set(profileKey('mem-b'), { kind: 'fulfilled', snap: fulfilled({ email: 'b@x.com', displayName: 'B Member' }) })
+
+    const result = await getProjectMembers(PROJECT_ID)
+
+    expect(result).toEqual([
+      { uid: '', email: '', displayName: '', role: 'owner', held: true },
+      { uid: 'mem-a', email: 'a@x.com', displayName: 'A Member', role: 'editor' },
+      { uid: 'mem-b', email: 'b@x.com', displayName: 'B Member', role: 'viewer' },
+    ])
+    const profileReads = docSpy.mock.calls.filter(([, col]) => col !== 'spertforecaster_projects').map(([, , uid]) => uid)
+    expect(profileReads).toEqual(['mem-a', 'mem-b'])
+    expect(warnSpy).not.toHaveBeenCalled()
+  })
+
+  it('a members key that doc() rejects shows as a placeholder row; the owner and the other members load (known-bad: a synchronous throw anywhere in the map hid the whole panel)', async () => {
+    dispatch.set(PROJECT_KEY, {
+      kind: 'fulfilled',
+      snap: fulfilled({ owner: 'owner-uid', members: { 'a/b': 'editor', 'mem-b': 'viewer' } }),
+    })
+    dispatch.set(profileKey('owner-uid'), { kind: 'fulfilled', snap: fulfilled({ email: 'o@x.com', displayName: 'Owner' }) })
+    dispatch.set(profileKey('mem-b'), { kind: 'fulfilled', snap: fulfilled({ email: 'b@x.com', displayName: 'B Member' }) })
+
+    const result = await getProjectMembers(PROJECT_ID)
+
+    expect(result).toEqual([
+      { uid: 'owner-uid', email: 'o@x.com', displayName: 'Owner', role: 'owner' },
+      { uid: 'a/b', email: '', displayName: '', role: 'editor' },
+      { uid: 'mem-b', email: 'b@x.com', displayName: 'B Member', role: 'viewer' },
+    ])
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+    expect(String(warnSpy.mock.calls[0]![0])).toContain('a/b')
   })
 })

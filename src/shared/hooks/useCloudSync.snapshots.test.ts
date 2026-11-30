@@ -23,6 +23,7 @@ vi.mock('@/shared/firebase/firestore-driver', () => ({
   loadProjects: vi.fn(),
   saveProject: vi.fn(),
   saveProjectImmediate: vi.fn(),
+  saveProjectUpdateImmediate: vi.fn(),
   deleteProject: vi.fn(),
   cancelPendingSaves: vi.fn(),
   cancelPendingProjectSaves: vi.fn(),
@@ -41,6 +42,7 @@ import {
   loadProjects,
   saveProject,
   saveProjectImmediate,
+  saveProjectUpdateImmediate,
   deleteProject,
   subscribeToUserProjects,
   loadSettings,
@@ -94,6 +96,7 @@ beforeEach(() => {
   vi.mocked(loadProjects).mockResolvedValue(new Map())
   vi.mocked(loadSettings).mockResolvedValue(null)
   vi.mocked(saveProjectImmediate).mockResolvedValue(undefined)
+  vi.mocked(saveProjectUpdateImmediate).mockResolvedValue(undefined)
   vi.mocked(deleteProject).mockResolvedValue(undefined)
   vi.mocked(isProjectSaveOutstanding).mockReturnValue(false)
   vi.mocked(subscribeToUserProjects).mockImplementation((_uid, cb) => { snapshot = cb; return () => {} })
@@ -176,16 +179,40 @@ describe('snapshots are merged, not replaced (Brief 40)', () => {
     expect(order()).toBe('a,b')
   })
 
-  it('B5 a raise that changes only `members` reaches the import\'s save (known-bad: refresh docMetaRef only when the merge changed the store)', async () => {
+  it('B5 a raise that changes only `members` reaches the name-conflict winner\'s save (known-bad: refresh docMetaRef only when the merge changed the store)', async () => {
     await mounted(docs(['p', cloudDoc('p')]))
     // The owner shares p (an updateDoc on members.x): its raise equals the store,
     // because the store holds no members.
     act(() => { snapshot!(docs(['p', cloudDoc('p', 'p', 1, { 'user-2': 'editor' })])) })
     expect(storeWrites).toBe(0)
-    act(() => { bus!({ type: 'project:import', replacedIdMap: new Map(), savedIds: ['p'], deletedIds: [] }) })
-    const writes = vi.mocked(saveProjectImmediate).mock.calls.filter(([id]) => id === 'p')
+    // v0.54.2: an import's UPDATE never writes members (F2a-U1), so the members a
+    // raise brings are read only by a name-conflict winner, which is created
+    // carrying the replaced document's sharing (f2b, a recorded residual).
+    act(() => { useProjectStore.setState({ projects: [project('w', 'p')] }) })
+    act(() => { bus!({ type: 'project:import', replacedIdMap: new Map([['p', 'w']]), savedIds: ['w'], deletedIds: ['p'] }) })
+    const writes = vi.mocked(saveProjectImmediate).mock.calls.filter(([id]) => id === 'w')
     expect(writes).toHaveLength(1)
     expect(writes[0][1].members).toEqual({ 'user-2': 'editor' })
+  })
+
+  it('F2a-U1 an import of a project in the view never writes its ownership: a member removed elsewhere is not re-admitted (known-bad: a full setDoc of the cached members)', async () => {
+    // This browser's last view still lists bob; the owner removed bob on another device
+    // (or the admin tool's deletion cascade did), and that raise has not arrived.
+    await mounted(docs(['p', cloudDoc('p', 'p', 1, { bob: 'editor' })]))
+    act(() => { useProjectStore.setState({ projects: [project('p', 'imported')] }) })
+    act(() => { bus!({ type: 'project:import', replacedIdMap: new Map(), savedIds: ['p'], deletedIds: [] }) })
+    expect(vi.mocked(saveProjectImmediate).mock.calls.map(([id]) => id)).toEqual([])
+    expect(vi.mocked(saveProjectUpdateImmediate).mock.calls.map(([id, d]) => [id, d.name])).toEqual([['p', 'imported']])
+  })
+
+  it('F2a-U2 a new owner\'s import from the pre-transfer view cannot re-orphan the project (known-bad: owner \'\' written back over the transfer)', async () => {
+    // Held, then transferred to user-1 (owner set, user-1 removed from members); this
+    // browser still holds the held view.
+    await mounted(docs(['p', { ...cloudDoc('p'), owner: '', members: { 'user-1': 'editor' } }]))
+    act(() => { useProjectStore.setState({ projects: [project('p', 'imported')] }) })
+    act(() => { bus!({ type: 'project:import', replacedIdMap: new Map(), savedIds: ['p'], deletedIds: [] }) })
+    expect(vi.mocked(saveProjectImmediate)).not.toHaveBeenCalled()
+    expect(vi.mocked(saveProjectUpdateImmediate).mock.calls.map(([id]) => id)).toEqual(['p'])
   })
 })
 
@@ -430,7 +457,7 @@ describe('Brief 39 v3 — V1, the account change, E2, F4, W3, W4', () => {
   it('K01-U1 a project in the view that an import REWRITES keeps the imported version against a raise built before the import (known-bad: import saves not in isProtected)', async () => {
     await mounted(docs(['p', cloudDoc('p', 'old')]))
     const save = deferred()
-    vi.mocked(saveProjectImmediate).mockReturnValue(save.promise)
+    vi.mocked(saveProjectUpdateImmediate).mockReturnValue(save.promise)
     act(() => {
       useProjectStore.setState({ projects: [project('p', 'imported')] })
       bus!({ type: 'project:import', replacedIdMap: new Map(), savedIds: ['p'], deletedIds: [] })
@@ -543,7 +570,7 @@ describe('Brief 39 v3 — V1, the account change, E2, F4, W3, W4', () => {
 
   it('W3-U5 a refused import save of a project in the view keeps the cloud version, and says so (known-bad: the create text)', async () => {
     await mounted(docs(['p', cloudDoc('p', 'P')]))
-    vi.mocked(saveProjectImmediate).mockRejectedValueOnce(refused())
+    vi.mocked(saveProjectUpdateImmediate).mockRejectedValueOnce(refused())
     vi.spyOn(console, 'error').mockImplementation(() => {})
     act(() => { bus!({ type: 'project:import', replacedIdMap: new Map(), savedIds: ['p'], deletedIds: [] }) })
     await act(async () => { await Promise.resolve(); await Promise.resolve() })

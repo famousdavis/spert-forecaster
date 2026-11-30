@@ -14,6 +14,7 @@ import {
   loadProjects,
   saveProject,
   saveProjectImmediate,
+  saveProjectUpdateImmediate,
   deleteProject,
   cancelPendingSaves,
   subscribeToUserProjects,
@@ -835,12 +836,15 @@ export function useCloudSync(user: User | null, mode: 'local' | 'cloud') {
     }
 
     /**
-     * Save one imported project (immediate, full document).
+     * Save one imported project (immediate): a create as a full document, an
+     * update with saveProject's mask, never owner or members (v0.54.2, f2a).
      *
-     * ⚠️ owner/members come from docMetaRef ONLY for a project in the latest
-     * view, or from the pre-seed for an owner's name-conflict winner (Brief 39).
+     * ⚠️ owner/members are WRITTEN only by a create: from the pre-seed for an
+     * owner's name-conflict winner, else this user with no members (Brief 39).
      * docMetaRef never forgets a document that left the view: re-importing a
-     * project deleted elsewhere used to re-create it with its old members.
+     * project deleted elsewhere used to re-create it with its old members. A
+     * project in the latest view takes them from docMetaRef only to fill the
+     * local copy; the update write drops them (v0.54.2, f2a).
      *
      * ⚠️ "Is this a create?" is decided by the VIEW, not by docMetaRef: the
      * pre-seed has put the winner into docMetaRef already, and a winner that
@@ -867,7 +871,13 @@ export function useCloudSync(user: User | null, mode: 'local' | 'cloud') {
       docMetaRef.current.set(project.id, doc)
       if (isCreate) importCreatesInFlight.add(project.id)
       importSavesInFlight.set(project.id, (importSavesInFlight.get(project.id) ?? 0) + 1)
-      saveProjectImmediate(project.id, doc)
+      // v0.54.2 (f2a): only a create writes owner and members. An update writes
+      // saveProject's mask: the cached ownership above was the last snapshot's,
+      // and a full setDoc of it re-admitted removed members and could re-orphan
+      // a transferred project. (A name-conflict winner is a create, and still
+      // carries the replaced document's cached members: f2b, a known residual.)
+      const write = isCreate ? saveProjectImmediate : saveProjectUpdateImmediate
+      write(project.id, doc)
         .catch((err) => {
           console.error(`Cloud import save failed for ${project.id}:`, err)
           toast.error(importSaveFailureText(err, project.name, access, isCreate))

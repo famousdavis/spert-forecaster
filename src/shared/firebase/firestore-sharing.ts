@@ -163,6 +163,24 @@ export async function removeProjectMember(
 const profileText = (value: unknown): string => (typeof value === 'string' ? value : '')
 
 /**
+ * The marker the SPERT admin tool's deletion scrub writes in place of a deleted
+ * account's uid. It never writes it to `owner` (a hold writes ''), but an owner
+ * reading it names no account either.
+ */
+export const DELETED_USER_MARKER = '[deleted-user]'
+
+/**
+ * Whether a project's `owner` names no account: the project is HELD (v0.54.2).
+ * When the admin tool deletes the account that owns a shared project, it can
+ * hold the project, `owner: ''`, until a new owner is chosen; its collaborators
+ * keep their access, and nobody can change its sharing. Anything that is not a
+ * non-empty string counts too (W4: the document is read unchecked here).
+ */
+export function isHeldOwner(owner: unknown): boolean {
+  return typeof owner !== 'string' || owner === '' || owner === DELETED_USER_MARKER
+}
+
+/**
  * Get all members of a project (including owner).
  *
  * Profile reads run in parallel via `Promise.allSettled` (Lesson 64). A single
@@ -170,6 +188,13 @@ const profileText = (value: unknown): string => (typeof value === 'string' ? val
  * a placeholder member rather than throwing out of the whole list — the Sharing
  * UI must keep rendering the other members in that case. A fulfilled-but-missing
  * profile doc is the normal "profile not yet written" path and is NOT logged.
+ *
+ * ⚠️ v0.54.2 (F1): every profile read is made inside an async function, so that
+ * `doc()` cannot throw out of the `map`. The SDK's `doc()` throws SYNCHRONOUSLY
+ * for an id that leaves an odd path ('' and anything holding '/'), and one such
+ * throw escaped before `allSettled` ran: the panel showed "Couldn't load sharing
+ * details" to every member. A held project's owner is not read at all; its owner
+ * row carries `held` instead.
  */
 export async function getProjectMembers(projectId: string): Promise<ProjectMember[]> {
   if (!db) return []
@@ -179,7 +204,8 @@ export async function getProjectMembers(projectId: string): Promise<ProjectMembe
   if (!projectSnap.exists()) return []
 
   const projectData = projectSnap.data()
-  const ownerUid: string = projectData.owner
+  const held = isHeldOwner(projectData.owner)
+  const ownerUid: string = held ? '' : projectData.owner
   // W4: the members map is written by the project's owner, and a project can
   // list you without your say. Only its two roles are shown; anything else
   // shows as viewer, the role the rest of the app gives it (roleFromDoc).
@@ -191,9 +217,10 @@ export async function getProjectMembers(projectId: string): Promise<ProjectMembe
 
   // Fan out all profile reads in parallel. Order is preserved by index alignment
   // with `uids` so the final members array stays [owner, ...members in entry order].
+  // A held owner is not read: its slot is settled as "no profile", never logged.
   const uids: string[] = [ownerUid, ...memberEntries.map(([uid]) => uid)]
   const profileResults = await Promise.allSettled(
-    uids.map((uid) => getDoc(doc(db!, COLLECTIONS.profiles, uid)))
+    uids.map(async (uid, i) => (i === 0 && held ? null : getDoc(doc(db!, COLLECTIONS.profiles, uid))))
   )
 
   // Suite-wide fallback pass. COLLECTIONS.profiles is written by this app's own
@@ -205,12 +232,12 @@ export async function getProjectMembers(projectId: string): Promise<ProjectMembe
   // a BLANK name rather than even a UID. Only the uids that actually missed are
   // re-read, together, so the parallel fan-out above keeps its O(1) wall-time.
   const missedIdx = profileResults.flatMap((r, i) =>
-    r.status === 'fulfilled' && !r.value.exists() ? [i] : []
+    r.status === 'fulfilled' && r.value !== null && !r.value.exists() ? [i] : []
   )
   const suiteByIdx = new Map<number, FirestoreProfileDoc>()
   if (missedIdx.length > 0) {
     const suiteResults = await Promise.allSettled(
-      missedIdx.map((i) => getDoc(doc(db!, COLLECTIONS.suiteProfiles, uids[i]!)))
+      missedIdx.map(async (i) => getDoc(doc(db!, COLLECTIONS.suiteProfiles, uids[i]!)))
     )
     suiteResults.forEach((r, k) => {
       if (r.status === 'fulfilled' && r.value.exists()) {
@@ -219,12 +246,13 @@ export async function getProjectMembers(projectId: string): Promise<ProjectMembe
     })
   }
 
-  const resolveProfile = (uid: string, result: PromiseSettledResult<Awaited<ReturnType<typeof getDoc>>>, idx: number): FirestoreProfileDoc | null => {
+  const resolveProfile = (uid: string, result: PromiseSettledResult<Awaited<ReturnType<typeof getDoc>> | null>, idx: number): FirestoreProfileDoc | null => {
     if (result.status === 'rejected') {
       console.warn(`[firestore-sharing] profile fetch failed for ${uid}:`, result.reason)
       return null
     }
     const snap = result.value
+    if (snap === null) return null
     if (snap.exists()) return snap.data() as FirestoreProfileDoc
     return suiteByIdx.get(idx) ?? null
   }
@@ -236,6 +264,7 @@ export async function getProjectMembers(projectId: string): Promise<ProjectMembe
       email: profileText(ownerProfile?.email),
       displayName: profileText(ownerProfile?.displayName),
       role: 'owner',
+      ...(held ? { held: true as const } : {}),
     },
   ]
 

@@ -205,4 +205,9 @@ export interface ProjectMember {
   email: string
   displayName: string
   role: ProjectRole | 'owner'
+  /**
+   * Only on the owner row of a HELD project (v0.54.2): one whose `owner` names no
+   * account (isHeldOwner), so no owner is shown. uid, email and displayName are ''.
+   */
+  held?: true
 }

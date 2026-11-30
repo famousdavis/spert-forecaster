@@ -348,17 +348,37 @@ export function saveProject(
   data: FirestoreProjectDoc,
   onError?: (err: unknown) => void,
 ): void {
-  debouncedSave(`project:${projectId}`, async () => {
-    if (!db) return
-    const ref = doc(db, COLLECTIONS.projects, projectId)
-    const { owner: _o, members: _m, ...dataWithoutOwnership } = data
-    const { payload, mask } = buildMergeWrite(
-      sanitizeForFirestore(dataWithoutOwnership),
-      PROJECT_MERGE_FIELDS,
-      CLEARABLE_PROJECT_FIELDS,
-    )
-    await setDoc(ref, payload, { mergeFields: mask })
-  }, SAVE_DEBOUNCE_MS, onError)
+  debouncedSave(`project:${projectId}`, () => writeProjectWithoutOwnership(projectId, data), SAVE_DEBOUNCE_MS, onError)
+}
+
+/**
+ * Save an EXISTING project document at once, with saveProject's mask: never
+ * `owner` or `members` (v0.54.2, f2a). For an import's update of a project in
+ * the latest cloud view. Same UPDATE-PATH-ONLY caveat as saveProject: the
+ * payload omits owner, so it cannot create a document.
+ *
+ * ⚠️ Do not route an import's update through saveProjectImmediate. That full
+ * setDoc writes owner and members from this browser's last snapshot, and the
+ * rule accepts either from the owner: a stale copy re-admitted a member removed
+ * elsewhere (another device, or the admin tool's deletion cascade), and a new
+ * owner importing from the pre-transfer view wrote `owner: ''` back, which
+ * re-orphaned the project.
+ */
+export async function saveProjectUpdateImmediate(projectId: string, data: FirestoreProjectDoc): Promise<void> {
+  await writeProjectWithoutOwnership(projectId, data)
+}
+
+/** The masked write both update paths send: every allowlisted key but owner and members. */
+async function writeProjectWithoutOwnership(projectId: string, data: FirestoreProjectDoc): Promise<void> {
+  if (!db) return
+  const ref = doc(db, COLLECTIONS.projects, projectId)
+  const { owner: _o, members: _m, ...dataWithoutOwnership } = data
+  const { payload, mask } = buildMergeWrite(
+    sanitizeForFirestore(dataWithoutOwnership),
+    PROJECT_MERGE_FIELDS,
+    CLEARABLE_PROJECT_FIELDS,
+  )
+  await setDoc(ref, payload, { mergeFields: mask })
 }
 
 /** Save a project document immediately (no debounce). For creation and migration. */
