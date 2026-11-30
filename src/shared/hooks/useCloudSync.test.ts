@@ -21,6 +21,8 @@ vi.mock('@/shared/firebase/firestore-driver', () => ({
   saveProject: vi.fn(),
   saveProjectImmediate: vi.fn(),
   saveProjectUpdateImmediate: vi.fn(),
+  readProjectFromServer: vi.fn(),
+  commitReplace: vi.fn(),
   deleteProject: vi.fn(),
   cancelPendingSaves: vi.fn(),
   cancelPendingProjectSaves: vi.fn(),
@@ -53,6 +55,8 @@ import {
   loadProjects,
   saveProject,
   saveProjectImmediate,
+  readProjectFromServer,
+  commitReplace,
   deleteProject,
   subscribeToUserProjects,
   loadSettings,
@@ -127,6 +131,8 @@ beforeEach(() => {
   vi.mocked(loadProjects).mockResolvedValue(new Map())
   vi.mocked(saveProjectImmediate).mockResolvedValue(undefined)
   vi.mocked(deleteProject).mockResolvedValue(undefined)
+  vi.mocked(readProjectFromServer).mockResolvedValue(null)
+  vi.mocked(commitReplace).mockResolvedValue(undefined)
   vi.mocked(loadSettings).mockResolvedValue(null)
   vi.mocked(isProjectSaveOutstanding).mockReturnValue(false)
 
@@ -260,7 +266,7 @@ describe('useCloudSync — project:import owner pre-seed (pitfall #7)', () => {
     })
   }
 
-  it('pre-seeds docMetaRef with existing owner/members when current user owns the doc', async () => {
+  it('takes the winner\'s owner/members from a SERVER read of the original when the current user owns it (v0.54.3, f2b)', async () => {
     const existingId = 'existing-1'
     const winnerId = 'winner-1'
     const existingDoc = makeFirestoreDoc({
@@ -268,6 +274,7 @@ describe('useCloudSync — project:import owner pre-seed (pitfall #7)', () => {
       members: { collab: 'editor' },
     })
     await setupForImportTest(existingId, winnerId, existingDoc)
+    vi.mocked(readProjectFromServer).mockResolvedValue(existingDoc)
 
     act(() => {
       capturedSyncBusHandler!({
@@ -278,17 +285,17 @@ describe('useCloudSync — project:import owner pre-seed (pitfall #7)', () => {
       })
     })
 
-    await waitFor(() => expect(saveProjectImmediate).toHaveBeenCalled())
+    await waitFor(() => expect(commitReplace).toHaveBeenCalled())
 
-    const calls = vi.mocked(saveProjectImmediate).mock.calls
-    const winnerCall = calls.find(([id]) => id === winnerId)
-    expect(winnerCall).toBeDefined()
-    // Pre-seed populated docMetaRef[winnerId] with the old doc, so
-    // projectToFirestoreDoc writes the old owner and members to the new doc.
-    expect(winnerCall![1]).toMatchObject({
+    expect(vi.mocked(readProjectFromServer).mock.calls).toEqual([[existingId]])
+    const [originalId, committedWinner, winnerDoc] = vi.mocked(commitReplace).mock.calls[0]
+    expect([originalId, committedWinner]).toEqual([existingId, winnerId])
+    // The winner keeps the sharing (pitfall #7), now from the server's copy.
+    expect(winnerDoc).toMatchObject({
       owner: 'user-1',
       members: { collab: 'editor' },
     })
+    expect(vi.mocked(saveProjectImmediate).mock.calls.find(([id]) => id === winnerId)).toBeUndefined()
   })
 
   it('does NOT pre-seed when current user is not the owner — members are not preserved', async () => {
