@@ -155,8 +155,9 @@ export type SyncEvent =
       type: 'project:import'
       // existingId → winner.id for name-conflict replaces only.
       // Empty Map for replace-all and zero-name-conflict imports.
-      // Used by useCloudSync to pre-seed docMetaRef so projectToFirestoreDoc
-      // can preserve owner/members on name-conflict replaces (pitfall #7).
+      // Used by useCloudSync to keep the sharing on an owner's name-conflict
+      // replace (pitfall #7): the winner takes owner/members from a server read
+      // of the original, never from docMetaRef (v0.54.3, f2b).
       replacedIdMap: Map<string, string>
       // Brief 39 — the import's whole cloud footprint, and nothing else:
       // the projects it added, copied, replaced or updated (saved), and the

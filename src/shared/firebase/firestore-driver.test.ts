@@ -6,6 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 // --- Mocks (hoisted above the vi.mock factories via the `mock` name prefix) ---
 const mockSetDoc = vi.fn()
+const mockBatch = { set: vi.fn(), delete: vi.fn(), commit: vi.fn() }
 const mockDeleteFieldSentinel = { __deleteField: true } as Record<string, unknown>
 
 vi.mock('./config', () => ({ db: { __db: true }, auth: null }))
@@ -16,6 +17,8 @@ vi.mock('firebase/firestore', () => ({
   getDoc: vi.fn(),
   getDocs: vi.fn(),
   getDocsFromServer: vi.fn(),
+  getDocFromServer: vi.fn(),
+  writeBatch: vi.fn(() => mockBatch),
   setDoc: (...args: unknown[]) => mockSetDoc(...args),
   deleteDoc: vi.fn(),
   deleteField: () => mockDeleteFieldSentinel,
@@ -24,7 +27,7 @@ vi.mock('firebase/firestore', () => ({
   where: vi.fn(),
 }))
 
-import { getDocs, getDocsFromServer, where } from 'firebase/firestore'
+import { deleteDoc, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, where, writeBatch } from 'firebase/firestore'
 import {
   PROJECT_MERGE_FIELDS,
   SETTINGS_MERGE_FIELDS,
@@ -32,6 +35,8 @@ import {
   SAVE_DEBOUNCE_MS,
   saveProject,
   saveProjectUpdateImmediate,
+  readProjectFromServer,
+  commitReplace,
   saveSettings,
   loadProjects,
   loadOwnedProjectIds,
@@ -229,6 +234,48 @@ describe('saveProjectUpdateImmediate → setDoc({ mergeFields }) write, sent at 
     expect(keys).toHaveLength(16)
     expect(PROJECT_MERGE_FIELDS).toHaveLength(14)
     expect(new Set([...PROJECT_MERGE_FIELDS, 'owner', 'members'])).toEqual(new Set(keys))
+  })
+})
+
+// v0.54.3 (f2b): a name-conflict Replace reads the original from the server and
+// writes the winner's create and the original's delete as one batch.
+describe('the Replace: readProjectFromServer and commitReplace', () => {
+  beforeEach(() => {
+    mockSetDoc.mockReset()
+    mockBatch.set.mockReset()
+    mockBatch.delete.mockReset()
+    mockBatch.commit.mockReset().mockResolvedValue(undefined)
+    vi.mocked(getDoc).mockReset()
+    vi.mocked(getDocFromServer).mockReset()
+    vi.mocked(deleteDoc).mockReset()
+    vi.mocked(writeBatch).mockClear()
+    vi.mocked(doc).mockReset().mockImplementation(((_db: unknown, _c: string, id: string) => ({ __ref: id })) as never)
+  })
+  afterEach(() => {
+    vi.mocked(doc).mockReset().mockImplementation((() => ({ __ref: true })) as never)
+  })
+
+  it('D-U1 reads from the SERVER, never the cache, and gives null for a missing document (known-bad: getDoc, which answers offline from the stale cache)', async () => {
+    const stored = makeProjectDoc({ members: { carol: 'viewer' } })
+    vi.mocked(getDocFromServer)
+      .mockResolvedValueOnce({ exists: () => true, data: () => stored } as never)
+      .mockResolvedValueOnce({ exists: () => false, data: () => undefined } as never)
+    expect([await readProjectFromServer('p1'), await readProjectFromServer('gone')]).toEqual([stored, null])
+    expect(vi.mocked(getDocFromServer).mock.calls.map(([ref]) => ref)).toEqual([{ __ref: 'p1' }, { __ref: 'gone' }])
+    expect(getDoc).not.toHaveBeenCalled()
+  })
+
+  it('D-U2 one batch: the winner\'s full document set and the original deleted, one commit; no setDoc or deleteDoc (known-bad: two separate writes)', async () => {
+    const winner = makeProjectDoc({ members: { carol: 'viewer' } })
+    await commitReplace('orig', 'win', winner)
+    expect({
+      batches: vi.mocked(writeBatch).mock.calls.length,
+      set: mockBatch.set.mock.calls,
+      del: mockBatch.delete.mock.calls,
+      commits: mockBatch.commit.mock.calls.length,
+      setDoc: mockSetDoc.mock.calls.length,
+      deleteDoc: vi.mocked(deleteDoc).mock.calls.length,
+    }).toEqual({ batches: 1, set: [[{ __ref: 'win' }, winner]], del: [[{ __ref: 'orig' }]], commits: 1, setDoc: 0, deleteDoc: 0 })
   })
 })
 
