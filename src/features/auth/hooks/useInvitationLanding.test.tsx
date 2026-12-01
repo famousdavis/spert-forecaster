@@ -70,6 +70,8 @@ vi.mock('@/lib/feature-flags', () => ({
 
 // Imported AFTER mocks so its deps resolve to the stand-ins above.
 import { useInvitationLanding } from './useInvitationLanding'
+import { CLAIM_TIMEOUT_MESSAGE, claimNoneMessage, claimErrorMessage } from '@/features/auth/lib/claim-wording'
+import { INVITE_CLAIM_SETTLED_EVENT, type InviteClaimSettledDetail } from '@/shared/firebase/types'
 
 const SESSION_KEY = 'spert_invite_token'
 
@@ -77,6 +79,17 @@ function dispatchModelsChanged(claimed: { appId: string; modelId: string; modelN
   act(() => {
     window.dispatchEvent(new CustomEvent('spert:models-changed', { detail: { claimed } }))
   })
+}
+
+function dispatchSettled(detail: InviteClaimSettledDetail) {
+  act(() => {
+    window.dispatchEvent(new CustomEvent(INVITE_CLAIM_SETTLED_EVENT, { detail }))
+  })
+}
+
+function signIn(rerender: () => void, uid = 'user-1') {
+  hoisted.mockUser = { uid }
+  rerender()
 }
 
 function setSearchParams(query: string) {
@@ -265,7 +278,9 @@ describe('useInvitationLanding — 30s grace timer (Effect 2)', () => {
     expect(result.current.state).toBe('claimed')
   })
 
-  it('timeout path: after CLAIM_GRACE_MS (30s) with no event, falls back to idle', () => {
+  // v0.54.4 (WI-3, GAP-1): rewritten on purpose. It expected a silent fall back to `idle`; the timer is now the last
+  // resort and says so, as `failed` with the timeout wording, consuming the key.
+  it('timeout path: after CLAIM_GRACE_MS (30s) with no event, fails with the timeout wording', () => {
     vi.useFakeTimers()
     sessionStorage.setItem(SESSION_KEY, 'tok-abc')
 
@@ -274,30 +289,251 @@ describe('useInvitationLanding — 30s grace timer (Effect 2)', () => {
     rerender()
 
     act(() => {
-      vi.advanceTimersByTime(30000)
+      vi.advanceTimersByTime(29_999)
+    })
+    expect(result.current.state).toBe('claiming')
+
+    act(() => {
+      vi.advanceTimersByTime(1)
     })
 
-    expect(result.current.state).toBe('idle')
+    expect(result.current.state).toBe('failed')
+    expect(result.current.failureMessage).toBe(CLAIM_TIMEOUT_MESSAGE)
     expect(sessionStorage.getItem(SESSION_KEY)).toBeNull()
   })
 
-  it('H2 sign-out behavior: user goes null while in pre_auth → cleanup fires, state stays pre_auth', () => {
+  // v0.54.4 (WI-3, ruling R2): rewritten on purpose. It expected sign-out to keep `pre_auth` and the key; but sign-in
+  // now moves to `claiming`, and a kept state with the key gone handed the next person in this tab a false
+  // "couldn't confirm" 30 s later. Sign-out mid-claim now goes to `idle` and consumes the key (MyScrumBudget's 2b).
+  it('H2 sign-out behavior: user goes null while claiming → idle, key consumed, the timer never fires', () => {
     vi.useFakeTimers()
     sessionStorage.setItem(SESSION_KEY, 'tok-abc')
 
     const { result, rerender } = renderHook(() => useInvitationLanding())
     hoisted.mockUser = { uid: 'user-1' }
     rerender()
+    expect(result.current.state).toBe('claiming')
 
-    // Sign out: user goes null, Effect 2 cleanup clears the timer
     hoisted.mockUser = null
     rerender()
+    expect(result.current.state).toBe('idle')
+    expect(sessionStorage.getItem(SESSION_KEY)).toBeNull()
 
-    // Advance past 10s — timer must NOT fire (state is not auto-dismissed)
+    // The next person signs in on this tab: nothing to claim for them, and no timer.
+    hoisted.mockUser = { uid: 'user-2' }
+    rerender()
     act(() => {
-      vi.advanceTimersByTime(15000)
+      vi.advanceTimersByTime(60_000)
     })
+    expect(result.current.state).toBe('idle')
+    expect(result.current.failureMessage).toBeNull()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// v0.54.4 (WI-3): Microsoft sign-ins accept invitations; the banner reports every answer.
+// ---------------------------------------------------------------------------
+
+describe('WI-3 — the sign-in edge', () => {
+  it('pre_auth → claiming when the user signs in', () => {
+    sessionStorage.setItem(SESSION_KEY, 'tok-abc')
+    const { result, rerender } = renderHook(() => useInvitationLanding())
     expect(result.current.state).toBe('pre_auth')
-    expect(sessionStorage.getItem(SESSION_KEY)).toBe('tok-abc')
+    signIn(rerender)
+    expect(result.current.state).toBe('claiming')
+    expect(result.current.failureMessage).toBeNull()
+  })
+
+  it('a sign-in without the key stays idle (no claiming, no timer)', () => {
+    vi.useFakeTimers()
+    const { result, rerender } = renderHook(() => useInvitationLanding())
+    signIn(rerender)
+    act(() => {
+      vi.advanceTimersByTime(60_000)
+    })
+    expect(result.current.state).toBe('idle')
+  })
+})
+
+describe('WI-3 — the filter key is the claim callable\'s appId, spertforecaster (condition 5)', () => {
+  it('rows only for another app → claimed_elsewhere, naming it; the key is consumed', () => {
+    sessionStorage.setItem(SESSION_KEY, 'tok-abc')
+    const { result } = renderHook(() => useInvitationLanding())
+    dispatchModelsChanged([{ appId: 'spertstorymap', modelId: 'm1', modelName: 'Their Product' }])
+    expect(result.current.state).toBe('claimed_elsewhere')
+    expect(result.current.claimedElsewhereApps).toEqual(['SPERT Story Map'])
+    expect(result.current.claimedNames).toEqual([])
+    expect(sessionStorage.getItem(SESSION_KEY)).toBeNull()
+  })
+
+  it('a mixed answer is claimed, with this app\'s names only', () => {
+    const { result } = renderHook(() => useInvitationLanding())
+    dispatchModelsChanged([
+      { appId: 'spertstorymap', modelId: 'm1', modelName: 'Their Product' },
+      { appId: 'spertforecaster', modelId: 'p1', modelName: 'Ours' },
+    ])
+    expect(result.current.state).toBe('claimed')
+    expect(result.current.claimedNames).toEqual(['Ours'])
+  })
+
+  it('a row carrying the consent id (TOS_APP_ID, spert-forecaster) is not this app\'s', () => {
+    const { result } = renderHook(() => useInvitationLanding())
+    dispatchModelsChanged([{ appId: 'spert-forecaster', modelId: 'p1', modelName: 'Ours' }])
+    expect(result.current.state).toBe('claimed_elsewhere')
+    expect(result.current.claimedElsewhereApps).toEqual(['spert-forecaster'])
+  })
+
+  it('app names are de-duplicated, in claim order (R4)', () => {
+    const { result } = renderHook(() => useInvitationLanding())
+    dispatchModelsChanged([
+      { appId: 'spertscheduler', modelId: 's1', modelName: 'A' },
+      { appId: 'spertstorymap', modelId: 'm1', modelName: 'B' },
+      { appId: 'spertscheduler', modelId: 's2', modelName: 'C' },
+    ])
+    expect(result.current.claimedElsewhereApps).toEqual(['SPERT Scheduler', 'SPERT Story Map'])
+  })
+
+  it('an app id the map does not know is shown raw (R5)', () => {
+    const { result } = renderHook(() => useInvitationLanding())
+    dispatchModelsChanged([{ appId: 'spertfuture', modelId: 'f1', modelName: 'F' }])
+    expect(result.current.claimedElsewhereApps).toEqual(['spertfuture'])
+  })
+
+  it('claimed_elsewhere is not gated on the key (R1): a sign-in without the link hears about a real acceptance', () => {
+    const { result } = renderHook(() => useInvitationLanding())
+    expect(result.current.state).toBe('idle')
+    dispatchModelsChanged([{ appId: 'spertstorymap', modelId: 'm1', modelName: 'P' }])
+    expect(result.current.state).toBe('claimed_elsewhere')
+  })
+})
+
+describe('WI-3 — failures are gated on the invite key, never on the state (condition 6, R1)', () => {
+  it('no key: a settlement changes nothing, from idle or from claimed', () => {
+    const { result } = renderHook(() => useInvitationLanding())
+    dispatchSettled({ outcome: 'none', email: 'a@b.edu' })
+    expect(result.current.state).toBe('idle')
+    dispatchSettled({ outcome: 'error', code: 'functions/unauthenticated' })
+    expect(result.current.state).toBe('idle')
+
+    dispatchModelsChanged([{ appId: 'spertforecaster', modelId: 'p1', modelName: 'Solo' }])
+    dispatchSettled({ outcome: 'none', email: 'a@b.edu' })
+    expect(result.current.state).toBe('claimed')
+    expect(result.current.failureMessage).toBeNull()
+  })
+
+  it('none, with the key → failed, naming the address; the key is consumed', () => {
+    sessionStorage.setItem(SESSION_KEY, 'tok-abc')
+    const { result, rerender } = renderHook(() => useInvitationLanding())
+    signIn(rerender)
+    dispatchSettled({ outcome: 'none', email: 'student@ufl.edu' })
+    expect(result.current.state).toBe('failed')
+    expect(result.current.failureMessage).toBe(claimNoneMessage('student@ufl.edu'))
+    expect(result.current.failureMessage).toContain('student@ufl.edu')
+    expect(sessionStorage.getItem(SESSION_KEY)).toBeNull()
+  })
+
+  it('none with no email → "the account you signed in with" (R4b)', () => {
+    sessionStorage.setItem(SESSION_KEY, 'tok-abc')
+    const { result, rerender } = renderHook(() => useInvitationLanding())
+    signIn(rerender)
+    dispatchSettled({ outcome: 'none', email: null })
+    expect(result.current.failureMessage).toBe(
+      'No pending invitation was found for the account you signed in with. Check that this is the address the invitation was sent to, or ask the person who invited you to send a new one.'
+    )
+  })
+
+  it.each([
+    'functions/failed-precondition',
+    'functions/unauthenticated',
+    'functions/unavailable',
+    'functions/internal',
+    'functions/deadline-exceeded',
+  ])('error %s, with the key → failed with that code\'s own wording', (code) => {
+    sessionStorage.setItem(SESSION_KEY, 'tok-abc')
+    const { result, rerender } = renderHook(() => useInvitationLanding())
+    signIn(rerender)
+    dispatchSettled({ outcome: 'error', code })
+    expect(result.current.state).toBe('failed')
+    expect(result.current.failureMessage).toBe(claimErrorMessage(code))
+    expect(result.current.failureMessage).not.toBe(CLAIM_TIMEOUT_MESSAGE)
+  })
+
+  it('an unmapped code gets the timeout wording', () => {
+    sessionStorage.setItem(SESSION_KEY, 'tok-abc')
+    const { result, rerender } = renderHook(() => useInvitationLanding())
+    signIn(rerender)
+    dispatchSettled({ outcome: 'error', code: 'functions/permission-denied' })
+    expect(result.current.failureMessage).toBe(CLAIM_TIMEOUT_MESSAGE)
+  })
+
+  it('ordering trap: the answer arrives while still pre_auth (the claim fires before setUser) → failed, and sign-in never overwrites it', () => {
+    vi.useFakeTimers()
+    sessionStorage.setItem(SESSION_KEY, 'tok-abc')
+    const { result, rerender } = renderHook(() => useInvitationLanding())
+    expect(result.current.state).toBe('pre_auth')
+    dispatchSettled({ outcome: 'none', email: 'student@ufl.edu' })
+    expect(result.current.state).toBe('failed')
+
+    signIn(rerender)
+    act(() => {
+      vi.advanceTimersByTime(60_000)
+    })
+    expect(result.current.state).toBe('failed')
+    expect(result.current.failureMessage).toBe(claimNoneMessage('student@ufl.edu'))
+  })
+})
+
+describe('WI-3 — the timer is the last resort (condition 8)', () => {
+  it('a settlement before 30 s cancels it', () => {
+    vi.useFakeTimers()
+    sessionStorage.setItem(SESSION_KEY, 'tok-abc')
+    const { result, rerender } = renderHook(() => useInvitationLanding())
+    signIn(rerender)
+    act(() => {
+      vi.advanceTimersByTime(5_000)
+    })
+    dispatchSettled({ outcome: 'error', code: 'functions/unauthenticated' })
+    act(() => {
+      vi.advanceTimersByTime(60_000)
+    })
+    expect(result.current.failureMessage).toBe(claimErrorMessage('functions/unauthenticated'))
+  })
+
+  it('rows arriving after the timer fired still win (the claim worked)', () => {
+    vi.useFakeTimers()
+    sessionStorage.setItem(SESSION_KEY, 'tok-abc')
+    const { result, rerender } = renderHook(() => useInvitationLanding())
+    signIn(rerender)
+    act(() => {
+      vi.advanceTimersByTime(30_000)
+    })
+    expect(result.current.state).toBe('failed')
+    dispatchModelsChanged([{ appId: 'spertforecaster', modelId: 'p1', modelName: 'Late' }])
+    expect(result.current.state).toBe('claimed')
+    expect(result.current.failureMessage).toBeNull()
+  })
+
+  it('a settlement arriving after the timer fired is ignored (the key is consumed)', () => {
+    vi.useFakeTimers()
+    sessionStorage.setItem(SESSION_KEY, 'tok-abc')
+    const { result, rerender } = renderHook(() => useInvitationLanding())
+    signIn(rerender)
+    act(() => {
+      vi.advanceTimersByTime(30_000)
+    })
+    dispatchSettled({ outcome: 'none', email: 'student@ufl.edu' })
+    expect(result.current.failureMessage).toBe(CLAIM_TIMEOUT_MESSAGE)
+  })
+
+  it('dismiss from failed clears the failure', () => {
+    sessionStorage.setItem(SESSION_KEY, 'tok-abc')
+    const { result, rerender } = renderHook(() => useInvitationLanding())
+    signIn(rerender)
+    dispatchSettled({ outcome: 'none', email: null })
+    act(() => {
+      result.current.dismiss()
+    })
+    expect(result.current.state).toBe('idle')
+    expect(result.current.failureMessage).toBeNull()
   })
 })

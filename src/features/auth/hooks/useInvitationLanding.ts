@@ -10,7 +10,12 @@ import { useAuth } from '@/shared/providers/AuthProvider'
 import { useStorageModeStore } from '@/shared/state/storage-mode-store'
 import { useProjectStore } from '@/shared/state/project-store'
 import { INVITATIONS_ENABLED } from '@/lib/feature-flags'
-import type { SpertModelsChangedDetail } from '@/shared/firebase/types'
+import {
+  INVITE_CLAIM_SETTLED_EVENT,
+  type InviteClaimSettledDetail,
+  type SpertModelsChangedDetail,
+} from '@/shared/firebase/types'
+import { THIS_APP_ID, appDisplayName, describeClaimFailure } from '@/features/auth/lib/claim-wording'
 // Side-effect import: captureInviteTokenFromUrl runs once at module load and
 // populates sessionStorage before this hook's lazy useState initializer reads
 // SESSION_KEY (Lessons 58 + 66).
@@ -18,63 +23,121 @@ import { SESSION_KEY } from '@/features/auth/lib/inviteCapture'
 
 const CLAIM_GRACE_MS = 30_000
 
-type InvitationState = 'idle' | 'pre_auth' | 'claimed'
+export type InvitationState = 'idle' | 'pre_auth' | 'claiming' | 'claimed' | 'claimed_elsewhere' | 'failed'
 
 interface UseInvitationLandingResult {
   state: InvitationState
+  /** This app's project names (`claimed`). */
   claimedNames: string[]
+  /** Display names of the apps a claim landed in instead (`claimed_elsewhere`), de-duplicated in claim order. */
+  claimedElsewhereApps: string[]
+  /** The `failed` state's sentence; null in every other state. */
+  failureMessage: string | null
   dismiss: () => void
 }
 
+type ClaimedRows = SpertModelsChangedDetail['claimed']
+type ClaimFiling =
+  | { state: 'claimed'; names: string[] }
+  | { state: 'claimed_elsewhere'; apps: string[] }
+
 /**
- * Drives the InvitationBanner state machine for the bulk-invitation landing
- * flow:
+ * Files a `spert:models-changed` answer. The server claims every SPERT app's
+ * pending invitations for the address and returns them all, so the filter
+ * key is the callable's appId (`THIS_APP_ID`), never the consent id. `null`
+ * means nothing to show: no rows, or this app's rows carry no names.
+ */
+function fileClaimedRows(rows: ClaimedRows): ClaimFiling | null {
+  if (rows.length === 0) return null
+  const mine = rows.filter((r) => r.appId === THIS_APP_ID)
+  if (mine.length > 0) {
+    const names = mine.map((r) => r.modelName).filter(Boolean)
+    return names.length > 0 ? { state: 'claimed', names } : null
+  }
+  return { state: 'claimed_elsewhere', apps: [...new Set(rows.map((r) => appDisplayName(r.appId)))] }
+}
+
+/** The sign-in edges: pre_auth → claiming on sign-in; claiming → idle on sign-out (R2). Anything else stays. */
+function authEdge(state: InvitationState, signedIn: boolean): 'claiming' | 'idle' | null {
+  if (state === 'pre_auth' && signedIn) return 'claiming'
+  if (state === 'claiming' && !signedIn) return 'idle'
+  return null
+}
+
+function hasInviteKey(): boolean {
+  try {
+    return sessionStorage.getItem(SESSION_KEY) !== null
+  } catch {
+    return false
+  }
+}
+
+function consumeInviteKey(): void {
+  try {
+    sessionStorage.removeItem(SESSION_KEY)
+  } catch {
+    // sessionStorage unavailable — nothing to consume.
+  }
+}
+
+/**
+ * Drives the InvitationBanner for the bulk-invitation landing flow
+ * (six states since v0.54.4, WI-3):
  *
- *   idle      — nothing to show
- *   pre_auth  — invite token captured (URL or sessionStorage); user not yet
- *               signed in OR signed in with an email that didn't match
- *               (see grace timer)
- *   claimed   — claimPendingInvitations succeeded and dispatched
- *               spert:models-changed; banner shows "you've been added to X"
+ *   idle               — nothing to show
+ *   pre_auth           — invite key captured (URL or sessionStorage); not signed in
+ *   claiming           — signed in; AuthProvider has asked the server to claim
+ *   claimed            — rows for this app ("You've been added to …")
+ *   claimed_elsewhere  — rows, none for this app (accepted in another SPERT app)
+ *   failed             — the claim answered with no rows, was refused, or never
+ *                        answered within 30 s; `failureMessage` says which
  *
- * Initial-state computation moved to a `useState` lazy initializer (Lesson 66)
- * so React 19's `react-hooks/set-state-in-effect` rule is not violated for the
- * mount-time check. URL-token capture happens at module load via
- * `captureInviteTokenFromUrl` (Lesson 58) — by the time the lazy initializer
- * runs, sessionStorage has already been populated.
+ * Initial state comes from a `useState` lazy initializer (Lesson 66); the URL
+ * token was captured at module load (Lesson 58).
  *
- * Three effects:
+ * Effects:
  *
- *   1. URL strip + cloud-mode flip on first mount. The token has already
- *      been captured by `captureInviteTokenFromUrl`; this effect's only
- *      remaining responsibilities are stripping `?invite=` from the URL via
- *      `router.replace` (App Router-friendly) and activating cloud mode
- *      when the local store is empty (F4 gate / Lesson 28). `hasRunRef`
- *      guards re-runs after the first execution.
+ *   1. URL strip + cloud-mode flip on first mount (unchanged): strips
+ *      `?invite=` via `router.replace`, and switches to cloud mode when the
+ *      local store is empty (F4 gate / Lesson 28). `hasRunRef` guards re-runs.
  *
- *   2. 30-second grace timer. When `user` becomes non-null while in pre_auth,
- *      AuthProvider has already fired claimPendingInvitations. Wait up to
- *      CLAIM_GRACE_MS for the spert:models-changed event; on timeout,
- *      consume SESSION_KEY (Lesson 59) and fall back to idle so the banner
- *      doesn't stick around when the user signed in with a non-matching
- *      email. Cleanup clears the timer; if the user signs out (user → null)
- *      the cleanup fires and the state stays pre_auth.
+ *   2. The sign-in edges (`authEdge`): pre_auth → claiming when `user` is set;
+ *      claiming → idle, consuming the key, when `user` goes null (sign-out
+ *      mid-claim, R2), so the next person in this tab inherits nothing.
  *
- *   3. spert:models-changed listener. Mounted once at component mount
- *      (deps=[]). Handler does NOT gate on state — AuthProvider only
- *      dispatches when claimed.length > 0, so any non-empty event is a
- *      legitimate transition to `claimed`. Dropping the state gate avoids
- *      the stale-closure race that would otherwise come with
- *      deps=[user, state].
+ *   3. The 30-second timer, from `claiming`. The last resort, not the failure
+ *      channel: every answer the server gives settles the banner through 4 or
+ *      5 in one round trip. The timer fires only when no answer came (Firebase
+ *      unavailable, the kill switch off, a call that never returned), and goes
+ *      to `failed` with wording that says so. It consumes the key.
  *
- * Known limitations (documented in PR body):
+ *   4. `spert:models-changed`: NOT gated on the invite key (R1). Forecaster has
+ *      always shown "You've been added" to a sign-in without the link (test N1),
+ *      and every sentence it can now show is true for that person too. Rows for
+ *      this app → claimed, naming only those; rows, none for this app →
+ *      claimed_elsewhere. Consumes the key when one is held.
+ *
+ *   5. `spert:invite-claim-settled` (no rows, or a rejection): gated on the
+ *      invite KEY, never on the state (R1), because a sign-in without the link
+ *      must never be told that no invitation was found. The key, not the
+ *      state, because the claim fires before `setUser`, so the answer can
+ *      arrive while the hook is still in `pre_auth`. Consumes the key.
+ *
+ * Handlers capture only stable setters (deps=[], Lesson 27); their logic is in
+ * the module-level functions above.
+ *
+ * Known limitations:
  *   - C1: setMode('cloud') only when localProjectCount === 0. Users with
- *     local content who click an invite link must migrate via Settings →
- *     Storage Mode to see the shared project. The banner shows a hint.
- *   - C3: signed-in user clicks an invite for a different email → banner
- *     auto-dismisses after 30 seconds with no visible error.
+ *     local content must migrate via Settings → Storage Mode to see the shared
+ *     project. The banner shows a hint.
+ *   - C3: a signed-in user who opens an invite sent to a different address
+ *     now sees "No pending invitation was found for <their address>"
+ *     (v0.54.4); before, the banner vanished after 30 seconds without a word.
  *   - N9: capture-once design prevents handling a second invite link in the
  *     same session. Workaround: hard refresh.
+ *   - R7: with two Forecaster tabs open at a first sign-in, both tabs claim;
+ *     the server lets one win. If a tab without the key wins, it shows
+ *     "added", and the tab holding the key is told no invitation was found.
  */
 export function useInvitationLanding(): UseInvitationLandingResult {
   const { user, isFirebaseAvailable } = useAuth()
@@ -82,27 +145,25 @@ export function useInvitationLanding(): UseInvitationLandingResult {
   const pathname = usePathname()
   const router = useRouter()
 
-  // Lesson 66: lazy useState initializer reads sessionStorage at mount
-  // synchronously, without needing setState in an effect. The
-  // captureInviteTokenFromUrl module-load call has already run by this
-  // point, so SESSION_KEY reflects the URL's invite= token (if any).
   const [state, setState] = useState<InvitationState>(() => {
     if (typeof window === 'undefined') return 'idle' // SSR guard
     if (!INVITATIONS_ENABLED) return 'idle'
-    try {
-      return sessionStorage.getItem(SESSION_KEY) ? 'pre_auth' : 'idle'
-    } catch {
-      return 'idle'
-    }
+    return hasInviteKey() ? 'pre_auth' : 'idle'
   })
 
   const [claimedNames, setClaimedNames] = useState<string[]>([])
+  const [claimedElsewhereApps, setClaimedElsewhereApps] = useState<string[]>([])
+  // The claim's settlement, when one arrived. null in `failed` means the timer
+  // fired first. The sentence is derived at render (describeClaimFailure).
+  const [settled, setSettled] = useState<InviteClaimSettledDetail | null>(null)
   const hasRunRef = useRef(false)
 
   const dismiss = useCallback(() => {
-    if (typeof window !== 'undefined') sessionStorage.removeItem(SESSION_KEY)
+    if (typeof window !== 'undefined') consumeInviteKey()
     setState('idle')
     setClaimedNames([])
+    setClaimedElsewhereApps([])
+    setSettled(null)
   }, [])
 
   // Effect 1: URL-strip + cloud-mode flip on first mount.
@@ -133,38 +194,64 @@ export function useInvitationLanding(): UseInvitationLandingResult {
     }
   }, [searchParams, pathname, router, isFirebaseAvailable, state])
 
-  // Effect 2: grace timer for the pre_auth → idle (no-match) transition.
+  // Effect 2: the sign-in edges.
   useEffect(() => {
     if (!INVITATIONS_ENABLED) return
-    if (typeof window === 'undefined') return
-    if (state !== 'pre_auth') return
-    if (!user) return
-
-    const timeout = setTimeout(() => {
-      sessionStorage.removeItem(SESSION_KEY)
-      setState('idle')
-    }, CLAIM_GRACE_MS)
-
-    return () => clearTimeout(timeout)
+    const next = authEdge(state, user !== null)
+    if (next === null) return
+    if (next === 'idle') consumeInviteKey()
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a discrete state-machine edge driven by sign-in / sign-out, not a cascading render
+    setState(next)
   }, [state, user])
 
-  // Effect 3: spert:models-changed listener (mount-only).
+  // Effect 3: the 30-second last resort, from `claiming`.
+  useEffect(() => {
+    if (state !== 'claiming') return
+    const timeout = setTimeout(() => {
+      consumeInviteKey()
+      setSettled(null)
+      setState('failed')
+    }, CLAIM_GRACE_MS)
+    return () => clearTimeout(timeout)
+  }, [state])
+
+  // Effect 4: rows claimed (ungated, R1).
   useEffect(() => {
     if (!INVITATIONS_ENABLED) return
     if (typeof window === 'undefined') return
 
     const handler = (e: Event) => {
-      const detail = (e as CustomEvent<SpertModelsChangedDetail>).detail
-      const names = (detail?.claimed ?? []).map((c) => c.modelName).filter(Boolean)
-      if (names.length === 0) return
-      sessionStorage.removeItem(SESSION_KEY)
-      setClaimedNames(names)
-      setState('claimed')
+      const filing = fileClaimedRows((e as CustomEvent<SpertModelsChangedDetail>).detail?.claimed ?? [])
+      if (filing === null) return
+      consumeInviteKey()
+      if (filing.state === 'claimed') setClaimedNames(filing.names)
+      else setClaimedElsewhereApps(filing.apps)
+      setState(filing.state)
     }
 
     window.addEventListener('spert:models-changed', handler)
     return () => window.removeEventListener('spert:models-changed', handler)
   }, [])
 
-  return { state, claimedNames, dismiss }
+  // Effect 5: no rows, or refused (gated on the invite key, never the state, R1).
+  useEffect(() => {
+    if (!INVITATIONS_ENABLED) return
+    if (typeof window === 'undefined') return
+
+    const handler = (e: Event) => {
+      if (!hasInviteKey()) return
+      const detail = (e as CustomEvent<InviteClaimSettledDetail>).detail
+      if (!detail) return
+      consumeInviteKey()
+      setSettled(detail)
+      setState('failed')
+    }
+
+    window.addEventListener(INVITE_CLAIM_SETTLED_EVENT, handler)
+    return () => window.removeEventListener(INVITE_CLAIM_SETTLED_EVENT, handler)
+  }, [])
+
+  const failureMessage = state === 'failed' ? describeClaimFailure(settled) : null
+
+  return { state, claimedNames, claimedElsewhereApps, failureMessage, dismiss }
 }

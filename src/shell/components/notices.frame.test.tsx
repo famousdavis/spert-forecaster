@@ -11,9 +11,18 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, cleanup, waitFor } from '@testing-library/react'
 
-const H = vi.hoisted(() => ({ landing: 'idle' as 'idle' | 'pre_auth' | 'claimed', pending: null as string | null }))
+const H = vi.hoisted(() => ({
+  landing: 'idle' as 'idle' | 'pre_auth' | 'claiming' | 'claimed' | 'claimed_elsewhere' | 'failed',
+  pending: null as string | null,
+}))
 vi.mock('@/features/auth/hooks/useInvitationLanding', () => ({
-  useInvitationLanding: () => ({ state: H.landing, claimedNames: ['Alpha'], dismiss: vi.fn() }),
+  useInvitationLanding: () => ({
+    state: H.landing,
+    claimedNames: ['Alpha'],
+    claimedElsewhereApps: ['SPERT Story Map'],
+    failureMessage: H.landing === 'failed' ? 'No pending invitation was found for a@b.edu.' : null,
+    dismiss: vi.fn(),
+  }),
 }))
 vi.mock('@/shared/providers/AuthProvider', () => ({ useAuth: () => ({ user: null, isFirebaseAvailable: true, signInWithGoogle: vi.fn(), signInWithMicrosoft: vi.fn() }) }))
 vi.mock('@/shared/hooks/useStorageMode', () => ({ useStorageMode: () => ({ mode: 'local', setMode: vi.fn() }) }))
@@ -53,6 +62,10 @@ const CASES = [
   ['ExportCheckWarning (app-wide)', () => render(<ExportCheckWarning />), 'sf-notice sf-notice--caution', ['Dismiss']],
   ['InvitationBanner, invited', () => { H.landing = 'pre_auth'; return render(<InvitationBanner />) }, 'sf-notice sf-notice--info relative', []],
   ['InvitationBanner, added', () => { H.landing = 'claimed'; return render(<InvitationBanner />) }, 'sf-notice sf-notice--success relative', []],
+  // v0.54.4 (WI-3): the three states the claim can now reach.
+  ['InvitationBanner, verifying', () => { H.landing = 'claiming'; return render(<InvitationBanner />) }, 'sf-notice sf-notice--info relative', []],
+  ['InvitationBanner, added elsewhere', () => { H.landing = 'claimed_elsewhere'; return render(<InvitationBanner />) }, 'sf-notice sf-notice--success relative', []],
+  ['InvitationBanner, failed', () => { H.landing = 'failed'; return render(<InvitationBanner />) }, 'sf-notice sf-notice--caution relative', []],
 ] as const
 
 describe('the app-wide notices are the frame’s notices', () => {
