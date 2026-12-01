@@ -15,7 +15,7 @@ import {
   type InviteClaimSettledDetail,
   type SpertModelsChangedDetail,
 } from '@/shared/firebase/types'
-import { THIS_APP_ID, appDisplayName, describeClaimFailure } from '@/features/auth/lib/claim-wording'
+import { THIS_APP_ID, appDisplayName, describeClaimFailure, displayModelName } from '@/features/auth/lib/claim-wording'
 // Side-effect import: captureInviteTokenFromUrl runs once at module load and
 // populates sessionStorage before this hook's lazy useState initializer reads
 // SESSION_KEY (Lessons 58 + 66).
@@ -44,16 +44,16 @@ type ClaimFiling =
 /**
  * Files a `spert:models-changed` answer. The server claims every SPERT app's
  * pending invitations for the address and returns them all, so the filter
- * key is the callable's appId (`THIS_APP_ID`), never the consent id. `null`
- * means nothing to show: no rows, or this app's rows carry no names.
+ * key is the callable's appId (`THIS_APP_ID`), never the consent id. Any row
+ * for this app is `claimed`; a blank name shows as "Untitled" (R9, v0.54.5:
+ * before, an answer whose rows for this app were all nameless was dropped, and
+ * the claim that had worked was reported 30 s later as "couldn't confirm").
+ * `null` means no rows at all.
  */
 function fileClaimedRows(rows: ClaimedRows): ClaimFiling | null {
   if (rows.length === 0) return null
   const mine = rows.filter((r) => r.appId === THIS_APP_ID)
-  if (mine.length > 0) {
-    const names = mine.map((r) => r.modelName).filter(Boolean)
-    return names.length > 0 ? { state: 'claimed', names } : null
-  }
+  if (mine.length > 0) return { state: 'claimed', names: mine.map((r) => displayModelName(r.modelName)) }
   return { state: 'claimed_elsewhere', apps: [...new Set(rows.map((r) => appDisplayName(r.appId)))] }
 }
 

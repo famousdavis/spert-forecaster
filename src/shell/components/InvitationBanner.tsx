@@ -8,6 +8,7 @@ import { Suspense } from 'react'
 import { useInvitationLanding, type InvitationState } from '@/features/auth/hooks/useInvitationLanding'
 import { claimedElsewhereMessage } from '@/features/auth/lib/claim-wording'
 import { useAuth } from '@/shared/providers/AuthProvider'
+import { useIsClient } from '@/shared/hooks/useIsClient'
 import { useStorageModeStore } from '@/shared/state/storage-mode-store'
 import { SignInButtons } from '@/features/auth/components/SignInButtons'
 
@@ -92,6 +93,9 @@ function ClaimedContent({ names, localMode }: { names: string[]; localMode: bool
  * survives each transition and announces it (R8): the result of a claim
  * arrives without any page change. The notice root's class is the frame's.
  *
+ * Renders nothing until hydration is over (`useIsClient`), so the server's
+ * empty markup and the browser's first render always agree (v0.54.5).
+ *
  * Inner content is wrapped in `<Suspense fallback={null}>` because
  * useInvitationLanding calls `useSearchParams()`, which Next.js requires to
  * be inside a Suspense boundary in App Router builds.
@@ -100,8 +104,13 @@ function InvitationBannerInner() {
   const { state, claimedNames, claimedElsewhereApps, failureMessage, dismiss } = useInvitationLanding()
   const { isFirebaseAvailable } = useAuth()
   const mode = useStorageModeStore((s) => s.mode)
+  // v0.54.5: nothing until the page is running in the browser. The hook reads the invite key from sessionStorage on
+  // its first render, which the server cannot do, so a server-rendered banner would always be empty and the browser's
+  // first render would not match it. In production `/` is prerendered and this Suspense boundary renders only in the
+  // browser anyway; under `next dev` the page is server-rendered per request, and that mismatch was logged there.
+  const isClient = useIsClient()
 
-  if (state === 'idle') return null
+  if (!isClient || state === 'idle') return null
 
   // The frame's notice box (FRAME26, v0.52.0): one box at the full column width for every notice in every app. The
   // variant gives the box and the text colours. The "✕" keeps its own look (never `.sf-notice-dismiss`), anchored to
