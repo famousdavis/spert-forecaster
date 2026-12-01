@@ -120,10 +120,15 @@ export type InvitationErrorContext = 'send' | 'resend' | 'revoke'
  *
  * The same error code (e.g. `functions/permission-denied`) carries different
  * meaning across send / resend / revoke flows, so the context discriminator
- * is required. The `failed-precondition` code, in particular, signals the
- * Microsoft-personal-account block on send but "no longer revokable/resendable"
- * on the other two flows.
+ * is required. `failed-precondition` means "no longer revokable/resendable"
+ * on those two flows. `sendInvitationEmail` never throws it (landing
+ * `da59618`), so on send it gets the generic send wording (v0.54.4; it used
+ * to blame Microsoft personal accounts, which cannot sign in to SPERT at all).
+ *
+ * The invitee's claim is not mapped here: `claim-wording.ts` maps its codes.
  */
+const SEND_FAILED = 'Failed to send invitations. Please try again.'
+
 export function mapInvitationError(
   err: unknown,
   context: InvitationErrorContext = 'send'
@@ -144,7 +149,7 @@ export function mapInvitationError(
     case 'functions/failed-precondition':
       if (context === 'revoke') return 'This invitation can no longer be revoked.'
       if (context === 'resend') return 'This invitation can no longer be resent.'
-      return 'Could not verify your email address. Microsoft personal accounts (@outlook.com, @hotmail.com) are not supported.'
+      return SEND_FAILED
     case 'functions/not-found':
       return 'Invitation not found.'
     case 'functions/unauthenticated':
@@ -154,6 +159,6 @@ export function mapInvitationError(
     default:
       if (context === 'resend') return 'Failed to resend invitation. Please try again.'
       if (context === 'revoke') return 'Failed to revoke invitation. Please try again.'
-      return 'Failed to send invitations. Please try again.'
+      return SEND_FAILED
   }
 }

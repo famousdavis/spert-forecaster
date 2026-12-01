@@ -14,8 +14,12 @@
  *           InvitationBanner / useInvitationLanding short-circuit to idle.
  *
  * Flag-ON:  SharingSection renders the bulk textarea + pending list +
- *           Resend/Revoke. AuthProvider claims pending tokens on every auth
- *           resolution. InvitationBanner becomes active.
+ *           Resend/Revoke. On every auth resolution, for every sign-in
+ *           provider, AuthProvider asks the claimPendingInvitations callable
+ *           to accept the pending invitations for the signed-in address; the
+ *           server decides whether that address may claim (since v0.54.4 the
+ *           client no longer checks `emailVerified`, which Firebase sets false
+ *           for every Microsoft sign-in). InvitationBanner reports the answer.
  *
  * Prerequisites for flag flip:
  *   - PR 2 (spert-landing-page) deployed: spertforecaster registered in

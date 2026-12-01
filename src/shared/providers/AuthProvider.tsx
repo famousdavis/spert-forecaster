@@ -17,8 +17,8 @@ import {
 } from 'react'
 import { onAuthStateChanged, type User } from 'firebase/auth'
 import { toast } from 'sonner'
-import { auth, isFirebaseAvailable, functionsInstance } from '@/shared/firebase/config'
-import { callClaimPendingInvitations } from '@/shared/firebase/callables'
+import { auth, isFirebaseAvailable } from '@/shared/firebase/config'
+import { claimPendingInvitationsAndNotify } from '@/shared/firebase/claimPendingInvitations'
 import { signInWithGoogle, signInWithMicrosoft, signOut } from '@/shared/firebase/auth'
 import { cancelPendingSaves } from '@/shared/firebase/firestore-driver'
 import { writeUserProfile } from '@/shared/firebase/profileWrites'
@@ -35,57 +35,12 @@ import {
   checkFirestoreTos,
   writeToSAcceptance,
 } from '@/features/auth/lib/tos'
-import { INVITATIONS_ENABLED } from '@/lib/feature-flags'
-import type { SpertModelsChangedDetail } from '@/shared/firebase/types'
-
-/** Must match the SESSION_KEY in useInvitationLanding. */
-const INVITE_SESSION_KEY = 'spert_invite_token'
 
 /**
- * Fire `claimPendingInvitations` and dispatch `spert:models-changed` on
- * success so the InvitationBanner can transition to its `claimed` state.
- *
- * No-op when the flag is off, Firebase is unavailable, OR the user's email
- * is not verified. The `emailVerified` guard (Lesson 26) prevents wasted
- * round-trips for Microsoft personal accounts (`@outlook.com`,
- * `@hotmail.com`), which Firebase reports with `emailVerified: false` —
- * `claimPendingInvitations` would otherwise throw `failed-precondition`
- * unconditionally for those users on every auth resolution.
- *
- * The `failed-precondition` toast remains gated on
- * `sessionStorage.getItem(INVITE_SESSION_KEY)` as a secondary layer for any
- * residual edge case where the CF still rejects after our guard (e.g., a
- * verified Google account whose token has been demoted server-side).
- *
- * The event name `spert:models-changed` is a suite-wide contract — do not
- * rename in any SPERT app.
+ * Must match `SESSION_KEY` in `@/features/auth/lib/inviteCapture` (the canonical copy). Duplicated rather than
+ * imported because importing that module runs its module-load URL capture here too.
  */
-function claimPendingInvitationsAndNotify(firebaseUser: User): void {
-  if (!INVITATIONS_ENABLED) return
-  if (!firebaseUser.emailVerified) return
-  if (!functionsInstance) return
-  void callClaimPendingInvitations()
-    .then((res) => {
-      const claimed = res?.claimed ?? []
-      if (claimed.length > 0 && typeof window !== 'undefined') {
-        const detail: SpertModelsChangedDetail = { claimed }
-        window.dispatchEvent(new CustomEvent('spert:models-changed', { detail }))
-      }
-    })
-    .catch((err) => {
-      const code = (err as { code?: string }).code ?? 'unknown'
-      console.error('claimPendingInvitations failed:', code)
-      if (
-        code === 'functions/failed-precondition' &&
-        typeof window !== 'undefined' &&
-        sessionStorage.getItem(INVITE_SESSION_KEY)
-      ) {
-        toast.error(
-          'Could not verify your email address. Microsoft personal accounts (@outlook.com, @hotmail.com) are not supported for invitations.'
-        )
-      }
-    })
-}
+const INVITE_SESSION_KEY = 'spert_invite_token'
 
 /**
  * Sign-out cleanup. Must run BEFORE firebaseSignOut() so cancelPendingSaves

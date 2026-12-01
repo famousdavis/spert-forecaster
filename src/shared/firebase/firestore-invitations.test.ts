@@ -154,10 +154,12 @@ describe('mapInvitationError', () => {
   })
 
   describe('functions/failed-precondition', () => {
-    it('maps to MS-personal-account block on send', () => {
-      expect(
-        mapInvitationError(err('functions/failed-precondition'), 'send')
-      ).toMatch(/Microsoft personal accounts/)
+    // v0.54.4 (WI-3 W8): this pinned "Microsoft personal accounts … are not supported", a sentence that could
+    // never show: sendInvitationEmail throws no failed-precondition (landing da59618). It now gets the send default.
+    it('falls to the generic send wording on send (sendInvitationEmail never throws it)', () => {
+      expect(mapInvitationError(err('functions/failed-precondition'), 'send')).toBe(
+        'Failed to send invitations. Please try again.'
+      )
     })
     it('maps to no-longer-revokable on revoke', () => {
       expect(

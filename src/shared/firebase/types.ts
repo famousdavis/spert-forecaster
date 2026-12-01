@@ -71,9 +71,11 @@ export interface FirestoreProfileDoc {
 // --- Suite-wide custom event payload ---
 
 /**
- * Payload for the `spert:models-changed` CustomEvent dispatched by AuthProvider
- * after a successful claimPendingInvitations callable. Consumed by
- * useInvitationLanding to flip the InvitationBanner to its `claimed` state.
+ * Payload for the `spert:models-changed` CustomEvent, dispatched by the claim
+ * module (`claimPendingInvitations.ts`) when the claimPendingInvitations
+ * callable answers with one or more rows. The rows are every SPERT app's, as
+ * the server returns them, unfiltered. Consumed by useInvitationLanding, which
+ * files them as `claimed` (rows for this app) or `claimed_elsewhere`.
  *
  * The event name `spert:models-changed` is a suite-wide contract — do not
  * rename in any SPERT app.
@@ -81,6 +83,19 @@ export interface FirestoreProfileDoc {
 export interface SpertModelsChangedDetail {
   claimed: { appId: string; modelId: string; modelName: string }[]
 }
+
+/**
+ * The claim's other answer (v0.54.4, WI-3): dispatched by the claim module
+ * exactly when `spert:models-changed` is not, that is, when the callable
+ * answered with no rows (`none`) or rejected (`error`, keyed by code, never by
+ * the server's message). Declared once, here, so the dispatcher and the
+ * listener cannot spell it differently. Suite-wide name, shared with
+ * MyScrumBudget (v0.38.1).
+ */
+export const INVITE_CLAIM_SETTLED_EVENT = 'spert:invite-claim-settled'
+export type InviteClaimSettledDetail =
+  | { outcome: 'none'; email: string | null }
+  | { outcome: 'error'; code: string }
 
 // --- Bulk invitation types ---
 
