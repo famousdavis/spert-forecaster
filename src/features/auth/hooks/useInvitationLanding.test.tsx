@@ -222,13 +222,15 @@ describe('useInvitationLanding — claimed transition (Effect 3)', () => {
     expect(sessionStorage.getItem(SESSION_KEY)).toBe('tok-abc')
   })
 
-  it('filters out empty modelNames', () => {
+  // v0.54.5 (WI-3 ruling R9): changed on purpose. It expected a blank name to be dropped (['Real']); a blank name is now
+  // shown as "Untitled", landing's own fallback, so every project the claim added is named.
+  it('shows a blank modelName as Untitled (R9)', () => {
     const { result } = renderHook(() => useInvitationLanding())
     dispatchModelsChanged([
       { appId: 'spertforecaster', modelId: 'p1', modelName: '' },
       { appId: 'spertforecaster', modelId: 'p2', modelName: 'Real' },
     ])
-    expect(result.current.claimedNames).toEqual(['Real'])
+    expect(result.current.claimedNames).toEqual(['Untitled', 'Real'])
   })
 })
 
@@ -535,5 +537,50 @@ describe('WI-3 — the timer is the last resort (condition 8)', () => {
     })
     expect(result.current.state).toBe('idle')
     expect(result.current.failureMessage).toBeNull()
+  })
+})
+
+describe('v0.54.5 — R9: any row for this app is claimed, and a blank name shows as Untitled', () => {
+  it("modelName '' → claimed with [\"Untitled\"], and the key is consumed", () => {
+    sessionStorage.setItem(SESSION_KEY, 'tok-abc')
+    const { result, rerender } = renderHook(() => useInvitationLanding())
+    signIn(rerender)
+    dispatchModelsChanged([{ appId: 'spertforecaster', modelId: 'p1', modelName: '' }])
+    expect(result.current.state).toBe('claimed')
+    expect(result.current.claimedNames).toEqual(['Untitled'])
+    expect(sessionStorage.getItem(SESSION_KEY)).toBeNull()
+  })
+
+  it('a whitespace-only modelName → "Untitled"', () => {
+    const { result } = renderHook(() => useInvitationLanding())
+    dispatchModelsChanged([{ appId: 'spertforecaster', modelId: 'p1', modelName: '   ' }])
+    expect(result.current.claimedNames).toEqual(['Untitled'])
+  })
+
+  it('a mix → ["Untitled", "Real"], in claim order', () => {
+    const { result } = renderHook(() => useInvitationLanding())
+    dispatchModelsChanged([
+      { appId: 'spertforecaster', modelId: 'p1', modelName: ' ' },
+      { appId: 'spertforecaster', modelId: 'p2', modelName: 'Real' },
+    ])
+    expect(result.current.claimedNames).toEqual(['Untitled', 'Real'])
+  })
+
+  it('an all-nameless answer no longer sits in claiming until the timer reports a failure', () => {
+    vi.useFakeTimers()
+    sessionStorage.setItem(SESSION_KEY, 'tok-abc')
+    const { result, rerender } = renderHook(() => useInvitationLanding())
+    signIn(rerender)
+    expect(result.current.state).toBe('claiming')
+    dispatchModelsChanged([
+      { appId: 'spertforecaster', modelId: 'p1', modelName: '' },
+      { appId: 'spertforecaster', modelId: 'p2', modelName: '' },
+    ])
+    act(() => {
+      vi.advanceTimersByTime(60_000)
+    })
+    expect(result.current.state).toBe('claimed')
+    expect(result.current.failureMessage).toBeNull()
+    expect(result.current.claimedNames).toEqual(['Untitled', 'Untitled'])
   })
 })

@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.54.5 - 2026-12-01
+
+An invitation to a project with a blank name is now reported as accepted, under the name "Untitled", instead of as a failure.
+
+### Fixed
+- **An accepted invitation to a project with a blank name no longer reads as a failure.** The invitation takes the project's name as it is when the invitation is sent. If that name was empty, the banner had no project to name. It ignored the server's answer that the invitation was accepted, and thirty seconds later said "We couldn't confirm your invitation", although you had been added. A name made only of spaces showed as a blank. A blank name now shows as "Untitled", the same name the invitation email uses for a project with no name, and every project the invitation added is named. Forecaster does not let you save a project without a name, but an imported file can carry a name made only of spaces.
+
+### Internal
+- **The hydration error is gone from the development server.** Opening Forecaster from an invitation link under `next dev` logged "Hydration failed" for the invitation banner. **Users never saw anything, not even in the browser console.** Only the development server logged it. In production the page is built ahead of time, and the banner is drawn only in the browser, so there was nothing to mismatch. The banner now draws nothing until the page is running in the browser (`useIsClient`), so the server's markup and the browser's first render agree under `next dev` too. That also keeps it correct if the page is ever rendered on the server per request in production. The invitation logic is unchanged.
+- **`displayModelName` and `UNTITLED` (`claim-wording.ts`):** a blank name is one whose `trim()` is empty. Any row the server returns for this app now files as `claimed`.
+- **7 new tests, 1 changed on purpose.** A new hydration test renders the banner's server markup with no window and no invite key, hydrates it with the key set, and records React's recoverable errors. A must-find control in the same file shows the test can see a mismatch. R9's tests cover an empty name, a name made only of spaces, a mix, and an answer whose names are all blank. The changed test, "filters out empty modelNames", expected a blank name to be dropped. Removing the `useIsClient` gate turns the hydration test red, and restoring the old name filter turns the five name tests red. No dependency, Firestore rules, server or legal-document change. Tests: 3,573, up from 3,566.
+
 ## v0.54.4 - 2026-12-01
 
 Someone invited to a shared project who signs in with Microsoft can now accept the invitation, and the invitation banner now says what happened to it.

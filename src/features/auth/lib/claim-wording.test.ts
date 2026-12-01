@@ -8,6 +8,8 @@ import {
   CLAIM_TIMEOUT_MESSAGE,
   THIS_APP_ID,
   appDisplayName,
+  displayModelName,
+  UNTITLED,
   claimErrorMessage,
   claimNoneMessage,
   claimedElsewhereMessage,
@@ -101,5 +103,14 @@ describe('outcomes 3, 4 and 5', () => {
     expect(describeClaimFailure(null)).toBe(CLAIM_TIMEOUT_MESSAGE)
     expect(describeClaimFailure({ outcome: 'none', email: 'x@y.z' })).toBe(claimNoneMessage('x@y.z'))
     expect(describeClaimFailure({ outcome: 'error', code: 'functions/internal' })).toBe(TEMPORARY)
+  })
+})
+
+describe('a claimed project\'s name (R9, v0.54.5)', () => {
+  it('a blank or missing name is landing\'s "Untitled"; any other name is kept as it is', () => {
+    expect(UNTITLED).toBe('Untitled')
+    for (const blank of ['', ' ', '   ', '\t\n', null, undefined]) expect(displayModelName(blank)).toBe('Untitled')
+    expect(displayModelName('Atlas')).toBe('Atlas')
+    expect(displayModelName(' Atlas ')).toBe(' Atlas ')
   })
 })

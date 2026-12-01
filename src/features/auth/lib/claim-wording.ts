@@ -39,6 +39,18 @@ export function appDisplayName(appId: string): string {
   return APP_NAMES_BY_APP_ID[appId] ?? appId
 }
 
+/** Landing's own fallback for a project with no name (`sendInvitationEmail.tsx`, `?? "Untitled"`). */
+export const UNTITLED = 'Untitled'
+
+/**
+ * A claimed project's name as the banner shows it (v0.54.5, WI-3 ruling R9). Landing copies the project's name into
+ * the invitation as it is, and its `?? "Untitled"` catches only a missing one, so an empty or whitespace-only name
+ * reaches `claimed[]`. A blank name (`trim() === ''`) shows as "Untitled", like a missing one.
+ */
+export function displayModelName(name: string | null | undefined): string {
+  return typeof name === 'string' && name.trim() !== '' ? name : UNTITLED
+}
+
 /** "A" · "A and B" · "A, B and C". */
 export function listNames(names: readonly string[]): string {
   if (names.length <= 1) return names[0] ?? ''
