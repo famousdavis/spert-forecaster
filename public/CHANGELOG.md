@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.54.6 - 2026-12-03
+
+Moving your projects to the cloud no longer fails because your account profile could not be saved.
+
+### Fixed
+- **Uploading your local projects to the cloud now finishes when only your profile fails to save.** When you switch to cloud mode, Forecaster first saves your account profile (your name, email address and picture, which shared-project lists show), then uploads every project, then your settings. If the cloud refused the profile, the whole upload was reported as failed and the app stayed in local mode, although every project had already been uploaded. The profile is not part of your data, and Forecaster saves it again every time you sign in, so a refused profile is now written to the browser console and the upload carries on: the app switches to cloud mode as it does after any successful upload. A project or settings failure still stops the switch, as before, so nothing you made is left behind. A profile could be refused this way only rarely, but SPERT is about to tighten what a profile may contain, and this release has to be live first.
+
+### Internal
+- **`migrateLocalToCloud` (`firestore-migration.ts`)** logs a failed `upsertProfile` with `console.error('Profile upload failed:', err)`, the way the sign-in writer `writeUserProfile` logs its own, and no longer adds it to `result.errors`. Every caller decides from `result.errors.length`: `UploadConfirmPanel`, rendered by both Settings and the cloud storage dialog, and Settings' "Upload local data to cloud". The one change fixes all three. The email the upload sends is unchanged: it is still the address exactly as the sign-in gives it.
+- **Known, not fixed here:** after any upload error, pressing "Upload to Cloud" again cannot succeed. Every project is already in the cloud, so each one is reported as an ID collision (`projectExists`, `had ID collision, assigned new ID`), which counts as an error and keeps the app in local mode, and each press uploads every project again under a new id. This was there before, and it is a separate fix.
+- **2 new tests, 1 changed on purpose.** A refused profile write now leaves the upload successful and is logged; a saved profile still succeeds and sends the email as given. The changed test, "accumulates errors without stopping migration", expected the profile failure among the errors; it now covers a project failure and a settings failure only. Putting the old line back turns the first new test red, and only that test. No dependency, Firestore rules, server or legal-document change. Tests: 3,575, up from 3,573.
+
 ## v0.54.5 - 2026-12-01
 
 An invitation to a project with a blank name is now reported as accepted, under the name "Untitled", instead of as a failure.
