@@ -53,11 +53,16 @@ export async function migrateLocalToCloud(
     source: 'cloud-migration',
   })
 
-  // Upload profile first
+  // Upload profile first.
+  // ⚠️ A failed profile write is logged, never added to result.errors (v0.54.6). Every caller
+  // treats a non-empty result.errors as a failed migration, and UploadConfirmPanel then keeps the
+  // mode local after every project below has already been uploaded. The profile row is not the
+  // user's data: writeUserProfile rewrites it on every auth resolution, and logs its own failures
+  // the same way. Settings and tile-colour failures still go in result.errors, on purpose.
   try {
     await upsertProfile(uid, profile)
   } catch (err) {
-    result.errors.push(`Profile upload failed: ${err}`)
+    console.error('Profile upload failed:', err)
   }
 
   // Upload each project

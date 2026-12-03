@@ -172,7 +172,6 @@ describe('migrateLocalToCloud', () => {
   })
 
   it('accumulates errors without stopping migration', async () => {
-    mockUpsertProfile.mockRejectedValue(new Error('network error'))
     mockSaveProjectImmediate
       .mockResolvedValueOnce(undefined) // p1 succeeds
       .mockRejectedValueOnce(new Error('write failed')) // p2 fails
@@ -182,10 +181,9 @@ describe('migrateLocalToCloud', () => {
 
     expect(result.projectsUploaded).toBe(1) // p1 succeeded
     expect(result.settingsUploaded).toBe(false)
-    expect(result.errors).toHaveLength(3)
-    expect(result.errors[0]).toContain('Profile upload failed')
-    expect(result.errors[1]).toContain('Failed to upload project "Project Beta"')
-    expect(result.errors[2]).toContain('Settings upload failed')
+    expect(result.errors).toHaveLength(2)
+    expect(result.errors[0]).toContain('Failed to upload project "Project Beta"')
+    expect(result.errors[1]).toContain('Settings upload failed')
   })
 
   it('falls back to workspaceId when _originRef is missing', async () => {
@@ -367,5 +365,37 @@ describe('migrateLocalToCloud', () => {
     for (const name of ['Project Alpha', 'Project Beta']) {
       expect(result.errors.some((e) => e.includes(name))).toBe(true)
     }
+  })
+
+  // E1 (profile email binding, v0.54.6): the profile row is not the user's data, and the
+  // sign-in writer (writeUserProfile) rewrites it on every auth resolution. A refused profile
+  // write is logged and must not fail the migration: UploadConfirmPanel switches to cloud mode
+  // only when result.errors is empty, and by then every project has been uploaded.
+  describe('profile upload', () => {
+    it('a failed profile upload is logged, and the migration still succeeds', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        mockUpsertProfile.mockRejectedValue(new Error('permission-denied'))
+
+        const result = await migrateLocalToCloud('uid-1', testProfile)
+
+        expect(result.errors).toEqual([])
+        expect(result.projectsUploaded).toBe(2)
+        expect(result.settingsUploaded).toBe(true)
+        expect(consoleError).toHaveBeenCalledWith('Profile upload failed:', expect.any(Error))
+      } finally {
+        consoleError.mockRestore()
+      }
+    })
+
+    it('a successful profile upload still succeeds, sending the email as Auth gives it', async () => {
+      const asGiven: FirestoreProfileDoc = { ...testProfile, email: 'Mixed.Case@Example.COM' }
+
+      const result = await migrateLocalToCloud('uid-1', asGiven)
+
+      expect(result.errors).toEqual([])
+      expect(mockUpsertProfile).toHaveBeenCalledTimes(1)
+      expect(mockUpsertProfile).toHaveBeenCalledWith('uid-1', asGiven)
+    })
   })
 })
