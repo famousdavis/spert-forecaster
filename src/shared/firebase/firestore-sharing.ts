@@ -224,12 +224,12 @@ export async function getProjectMembers(projectId: string): Promise<ProjectMembe
   )
 
   // Suite-wide fallback pass. COLLECTIONS.profiles is written by this app's own
-  // sign-in, but the cross-app invitation Cloud Function resolves an invitee BY
-  // their spertsuite_profiles doc and then writes only members.{uid} — it never
-  // seeds a per-app profile. A member who has used another SPERT app but never
-  // opened Forecaster therefore has no per-app profile, and SharingSection
-  // renders `member.displayName || member.email`: both empty, so the row shows
-  // a BLANK name rather than even a UID. Only the uids that actually missed are
+  // sign-in, but the cross-app invitation Cloud Function resolves an invitee by
+  // Firebase Auth (getUserByEmail, since landing v2.6.3) and then writes only
+  // members.{uid} — it never seeds a per-app profile. A member who has used
+  // another SPERT app but never opened Forecaster therefore has no per-app
+  // profile, and without this pass both name and email are empty: the row is
+  // blank, not even a UID. Only the uids that actually missed are
   // re-read, together, so the parallel fan-out above keeps its O(1) wall-time.
   const missedIdx = profileResults.flatMap((r, i) =>
     r.status === 'fulfilled' && r.value !== null && !r.value.exists() ? [i] : []

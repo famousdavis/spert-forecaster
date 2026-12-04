@@ -23,6 +23,18 @@ interface SharingMemberListProps {
   onRemove: (targetUid: string) => void
 }
 
+/**
+ * A member as the role select and Remove name them: "Name (email)" when both
+ * exist, else whichever one does, else ''. E2 (v0.54.7): since landing v2.15.13
+ * a profile's email is the signed-in account's own, so it can be trusted; a
+ * name never can, and a name alone could pass for anyone.
+ */
+function memberLabel(member: ProjectMember): string {
+  return member.displayName && member.email
+    ? `${member.displayName} (${member.email})`
+    : member.displayName || member.email
+}
+
 /** The sharing panel's member list: the owner first, then each member. */
 export function SharingMemberList({ members, currentUid, isOwner, onRoleChange, onRemove }: SharingMemberListProps) {
   return (
@@ -34,17 +46,24 @@ export function SharingMemberList({ members, currentUid, isOwner, onRoleChange, 
           </div>
         ) : (
           <div key={member.uid} className="flex items-center gap-2 text-sm py-1">
-            <span className="text-spert-text dark:text-gray-200 truncate flex-1">
-              {member.displayName || member.email}
-              {member.uid === currentUid && <span className="text-xs text-spert-text-muted"> (you)</span>}
-            </span>
+            <div className="flex-1 min-w-0">
+              <span className="block text-spert-text dark:text-gray-200 truncate">
+                {member.displayName || member.email}
+                {member.uid === currentUid && <span className="text-xs text-spert-text-muted"> (you)</span>}
+              </span>
+              {/* The email wraps, never truncates: cut short at the end,
+                  `alice@company.com.evil.example` would read as `alice@company.com…`. */}
+              {member.displayName && member.email && (
+                <span className="block text-xs text-spert-text-muted dark:text-gray-400 break-all">{member.email}</span>
+              )}
+            </div>
             {member.role === 'owner' ? (
               <span className="text-xs text-spert-text-muted dark:text-gray-400 px-2">Owner</span>
             ) : isOwner ? (
               <>
                 <select
                   name="memberRole"
-                  aria-label={`Role for ${member.displayName || member.email}`}
+                  aria-label={`Role for ${memberLabel(member)}`}
                   value={member.role}
                   onChange={(e) => onRoleChange(member.uid, e.target.value as ProjectRole)}
                   className="text-xs border border-spert-border dark:border-gray-600 rounded px-1 py-0.5 bg-white dark:bg-gray-700 text-spert-text dark:text-gray-200 cursor-pointer"
@@ -54,6 +73,7 @@ export function SharingMemberList({ members, currentUid, isOwner, onRoleChange, 
                 </select>
                 <button
                   onClick={() => onRemove(member.uid)}
+                  aria-label={`Remove ${memberLabel(member)}`}
                   className="text-xs text-red-500 hover:text-red-700 cursor-pointer px-1"
                   title="Remove member"
                 >

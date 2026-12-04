@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.54.7 - 2026-12-03
+
+A shared project's member list now shows each person's email address beside their name.
+
+### Changed
+- **The sharing panel shows every member's email address under their name.** Before, a member who had a name showed the name alone, and the email address appeared only for someone with no name. A name is whatever its owner typed into their account, so two people can share one, and anyone can choose a colleague's. An email address is different: since 3 December 2026 SPERT accepts a profile only when its email address is the signed-in account's own. So the name keeps its place on the first line, and the email address now sits beneath it in smaller text. A long address wraps onto the next line rather than being cut short, because an address cut off at the end could look like a different one. A member with no name shows their email address once, as before, and the rare member with neither still shows a blank row, as before. Everyone who can open the sharing panel sees the addresses, editors and viewers as well as the owner. That matches the other SPERT apps, and what Forecaster already showed for members without a name.
+- **The role menu and the Remove button now say who they are for.** For a screen reader, each member's role menu read "Role for" and their name alone, and every Remove button read just "Remove". Both now name the member as "Name (email address)", or whichever of the two exists.
+
+### Internal
+- **`SharingMemberList.tsx`**: the name line is the same expression as before, `displayName || email`, with "(you)". A second line holds the email, and it renders only when both a name and an email exist, so the no-name and empty rows are unchanged. A local `memberLabel()` builds the role select's and Remove's `aria-label`; the empty case is still "Role for ".
+- **Five comments corrected, no code changed.** `profileWrites.ts` (the file header, `upsertProfile` and `upsertSuiteProfile`), `getProjectMembers` in `firestore-sharing.ts` and the suite-fallback regression note in `firestore-sharing.test.ts` said the invitation Cloud Function finds an invitee through `spertsuite_profiles`. It has used Firebase Auth (`getUserByEmail`) since the landing page's v2.6.3. The comments now say so, and that the suite mirror is what sharing panels read when a member has no Forecaster profile. That regression test's assertions are unchanged: it guards the profile lookup, which this release does not touch.
+- **6 new tests** in `SharingMemberList.test.tsx`. Three fail on v0.54.6: name and email both shown, and the role menu and Remove labelled with both. The no-name, empty and name-only rows pass on v0.54.6 too, by design, because they do not change. Putting the old row back turns exactly those three red. No dependency, Firestore rules, server or legal-document change. Tests: 3,581, up from 3,575.
+
 ## v0.54.6 - 2026-12-03
 
 Moving your projects to the cloud no longer fails because your account profile could not be saved.
