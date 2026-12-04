@@ -7,8 +7,8 @@
 // suite-wide rows) is encapsulated in one module and unit-testable.
 //
 // The dual-write fires on every auth resolution (not only at explicit
-// sign-in) so signed-in-but-local users remain discoverable as invitees
-// from other SPERT apps and so returning users get a refreshed displayName/
+// sign-in) so signed-in-but-local users remain visible by name and email in
+// other SPERT apps' sharing panels and so returning users get a refreshed displayName/
 // photoURL whenever they reload.
 
 import type { User } from 'firebase/auth'
@@ -22,8 +22,9 @@ import { denormalizeLastFirst } from '@/lib/auth-name'
  * Upsert the app-specific profile row (`spertforecaster_profiles/{uid}`).
  *
  * Powers in-app rendering: lastSignIn, app-local displayName fallback,
- * etc. NOT used by the suite-wide invitation system — that lives in
- * spertsuite_profiles (see upsertSuiteProfile).
+ * etc. Neither profile row is read by the invitation system, which uses
+ * Firebase Auth; spertsuite_profiles is the cross-app mirror (see
+ * upsertSuiteProfile).
  *
  * Reused by `firestore-migration.ts` during local→cloud migration; keep
  * the signature stable.
@@ -40,10 +41,13 @@ export async function upsertProfile(
 /**
  * Upsert the suite-wide profile row (`spertsuite_profiles/{uid}`).
  *
- * The bulk-invitation `sendInvitationEmail` callable resolves invitee
- * email addresses to UIDs by querying this collection across all SPERT
- * apps. Writing here on every auth resolution keeps a Forecaster user
- * discoverable by GanttApp's invitation flow (and vice versa).
+ * Sharing panels read this row as their fallback when a member has no
+ * app-specific profile: getProjectMembers here does, and so did each of
+ * the six other apps' panels on 2026-12-03. Writing it on every auth
+ * resolution keeps a Forecaster user's name and email visible there.
+ * The invitation Cloud Function does NOT read it: since landing v2.6.3
+ * (SH-1) it resolves invitees by Firebase Auth (getUserByEmail). Since
+ * landing v2.15.13 (A-03) the rules require `email` to be the signer's own.
  *
  * The caller must pre-normalize `displayName` (denormalizeLastFirst) and
  * lowercase `email` so the same identity resolves to the same row

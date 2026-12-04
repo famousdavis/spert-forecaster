@@ -233,12 +233,13 @@ describe('getProjectMembers', () => {
   })
 })
 
-// Regression: SharingSection renders `member.displayName || member.email`, with
-// no uid fallback — so an unresolved profile produced a BLANK name, not even a
-// UID. getProjectMembers resolved profiles against spertforecaster_profiles
-// only, which is written on THIS app's sign-in. The cross-app invitation Cloud
-// Function resolves an invitee BY their spertsuite_profiles doc and then writes
-// only members.{uid}; it never seeds a per-app profile. Anyone who had used
+// Regression: the sharing panel's member row has no uid fallback, so a profile
+// with neither name nor email produced a BLANK row, not even a UID.
+// getProjectMembers resolved profiles against spertforecaster_profiles only,
+// which is written on THIS app's sign-in. The cross-app invitation Cloud
+// Function resolves an invitee by Firebase Auth (getUserByEmail, since landing
+// v2.6.3) and then writes only members.{uid}; it never seeds a per-app
+// profile. Anyone who had used
 // another SPERT app but never opened Forecaster therefore had no per-app
 // profile at all.
 // Suite-wide sweep 2026-07-29; first found in SPERT Story Map v0.49.3.
