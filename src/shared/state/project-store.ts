@@ -292,12 +292,11 @@ function anyDecisionNowRefused(
 }
 
 /**
- * What a merge import writes to the cloud and deletes from it (Brief 39) —
- * nothing else. Saved: each project the import added, copied, replaced or
- * updated (a name-conflict replace's winner has a new id). Deleted: the
- * original of each name-conflict replace, whose place the winner took.
- * Exported (v0.50.0) so the import's message names exactly the projects the
- * import wrote (D35), by the same rule.
+ * What a merge import writes to the cloud (Brief 39) — nothing else. Saved:
+ * each project the import added, copied, replaced or updated. Deleted: none,
+ * since v0.54.10 (A-01 D1): a replace keeps the existing id and is written in
+ * place. Exported (v0.50.0) so the import's message names exactly the projects
+ * the import wrote (D35), by the same rule.
  */
 export function importWriteSet(
   mergedProjects: Project[],
@@ -307,7 +306,7 @@ export function importWriteSet(
   const savedIds = mergedProjects
     .map((p) => p.id)
     .filter((id) => !existingIds.has(id) || result.replacedExistingIds.has(id) || result.updatedExistingIds.has(id))
-  return { savedIds, deletedIds: [...result.replacedIdMap.keys()] }
+  return { savedIds, deletedIds: [] }
 }
 
 export const useProjectStore = create<ProjectState>()(
@@ -728,9 +727,8 @@ export const useProjectStore = create<ProjectState>()(
         // with them.
         useForecastResultsStore.getState().clearAll()
         // Replace-All discards old owner/members (the user explicitly chose to
-        // wipe the workspace). No name-conflict replaces occur in this path —
-        // replacedIdMap is empty.
-        syncBus.emit({ type: 'project:import', replacedIdMap: new Map(), savedIds: [...fileIds], deletedIds })
+        // wipe the workspace).
+        syncBus.emit({ type: 'project:import', savedIds: [...fileIds], deletedIds })
       },
 
       applySmartImport: ({ incoming, decisions, freshConflicts, source }) => {
@@ -793,30 +791,23 @@ export const useProjectStore = create<ProjectState>()(
           const burnUpConfigs = { ...state.burnUpConfigs }
 
           // N-C-1: Defensive clear for all genuinely-new project IDs. Covers
-          // 'added', 'copy', and name-conflict winner IDs. Runs BEFORE the
-          // forecastInputs rename so the rename target is always clean.
+          // 'added' and 'copy'.
           //
           // Per-project entity treatment:
-          //   Sprint history:           substituted from incoming (replace); fresh IDs (copy)
+          //   Sprint history:           substituted from incoming, re-keyed to the kept id (replace);
+          //                             fresh IDs (copy)
           //   Milestones:               substituted from incoming (replace); fresh IDs (copy)
           //   Productivity adjustments: substituted from incoming (replace) — EXCEPT a Story Map
           //                             replace, which keeps the existing ones, as it keeps the
           //                             project dates and unit (SD-6, replacementProject);
           //                             fresh IDs (copy)
-          //   Forecast inputs:          RENAMED for name-conflicts; preserved for ID-conflicts
-          //                             (same key); BLANK for copies (deliberate — C11).
+          //   Forecast inputs:          preserved for every replace (the id is kept, v0.54.10);
+          //                             BLANK for copies (deliberate — C11).
           //   Burn-up configurations:   CLEARED for ALL replaced IDs; untouched preserved.
           for (const p of mergedProjects) {
             if (!existingIds.has(p.id)) {
               delete forecastInputs[p.id]
               delete burnUpConfigs[p.id]
-            }
-          }
-          // forecastInputs rename for name-conflict displaced projects.
-          for (const [existingId, incomingId] of result.replacedIdMap) {
-            if (existingId in forecastInputs) {
-              forecastInputs[incomingId] = forecastInputs[existingId]
-              delete forecastInputs[existingId]
             }
           }
           // burnUpConfigs selective clear for replaced project slots.
@@ -827,12 +818,8 @@ export const useProjectStore = create<ProjectState>()(
           for (const existingId of result.replacedExistingIds) {
             delete burnUpConfigs[existingId]
           }
-          // C7: viewingProjectId reconciliation — atomic in same set().
-          let newViewingProjectId = state.viewingProjectId
-          if (state.viewingProjectId && result.replacedIdMap.size > 0) {
-            const remapped = result.replacedIdMap.get(state.viewingProjectId)
-            if (remapped !== undefined) newViewingProjectId = remapped
-          }
+          // C7: viewingProjectId needs no reconciliation: no project's id
+          // changes in a merge import (v0.54.10).
           return {
             projects: mergedProjects,
             sprints: mergedSprints,
@@ -844,7 +831,6 @@ export const useProjectStore = create<ProjectState>()(
             }),
             forecastInputs,
             burnUpConfigs,
-            viewingProjectId: newViewingProjectId,
           }
         })
         // Forecast run record + view state for every replaced project slot.
@@ -864,25 +850,14 @@ export const useProjectStore = create<ProjectState>()(
           for (const existingId of outcome.result.updatedExistingIds) {
             forecastResults.clearRecordForProject(existingId)
           }
-          // D36 (v0.50.0): this person's tile colour and archive follow a name-conflict replace
-          // to the replacing id, as forecastInputs and viewingProjectId do above. Exact: the
-          // target becomes the displaced project's entry, and loses any entry of its own when
-          // the displaced project had none. Only on success, and before the hook reads the map
-          // for the banner's archived note (D35).
-          const settings = useSettingsStore.getState()
-          for (const [existingId, incomingId] of outcome.result.replacedIdMap) {
-            settings.moveProjectPref(existingId, incomingId)
-          }
+          // Tile colour and archive are keyed by project id, which a replace now
+          // keeps (v0.54.10), so they stay with the project with nothing to move
+          // (D36's move went with the id change).
         }
         // C28: syncBus only fires on success. A no-op set() should not trigger
-        // cloud sync of unchanged data. replacedIdMap powers owner/members
-        // preservation on name-conflict replaces in cloud mode (pitfall #7).
+        // cloud sync of unchanged data.
         if (outcome.ok) {
-          syncBus.emit({
-            type: 'project:import',
-            replacedIdMap: outcome.result.replacedIdMap,
-            ...writes,
-          })
+          syncBus.emit({ type: 'project:import', ...writes })
         }
         return outcome
       },

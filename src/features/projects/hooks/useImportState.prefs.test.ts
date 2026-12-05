@@ -6,8 +6,9 @@
 // and by crosslink:
 // - D34: entries follow the project id. A project new to this browser arrives with none; one that
 //   keeps its id keeps its entry. No import clears entries.
-// - D36: a name-conflict replace moves the displaced project's entry to the replacing id, exactly
-//   (the target's own entry goes when the source has none), and only when the import succeeds.
+// - D36 (v0.50.0) moved the displaced project's entry to the replacing id. Since v0.54.10 (A-01
+//   D1) a name-conflict replace keeps the existing id, so the entry stays where it is and an
+//   orphan entry under the file's id is left alone, as for any id no project has.
 // - D35 (and C-3): the message names every project the import wrote that is archived afterwards,
 //   in the same words by file and by crosslink. Files themselves carry neither (D29).
 
@@ -104,22 +105,22 @@ describe.each(TRANSPORTS)('by %s', (transport) => {
     expect(banner?.details).toContain('"Growth" is archived: Show archived lists it.')
   })
 
-  it('D36: a name-conflict replace moves the entry to the replacing id, exactly', async () => {
+  it('a name-conflict replace keeps the project\'s id, so its entry stays with it; D35 names it (v0.54.10, A-01 D1)', async () => {
     seed([project('old', 'Alpha')], { old: { color: 'slate', archived: true } })
     const banner = await ingest(ownFile([project('new', 'Alpha')]), transport, { decide: { new: 'replace' } })
-    expect(useProjectStore.getState().projects.map((p) => p.id)).toEqual(['new'])
-    expect(prefs()).toEqual({ new: { color: 'slate', archived: true } })
+    expect(useProjectStore.getState().projects.map((p) => p.id)).toEqual(['old'])
+    expect(prefs()).toEqual({ old: { color: 'slate', archived: true } })
     expect(banner?.details).toContain('"Alpha" is archived: Show archived lists it.')
   })
 
-  it("D36: the replacing id's own orphan entry goes when the displaced project had none (C-4)", async () => {
+  it("an orphan entry under the file's id is not adopted by a name-conflict replace", async () => {
     seed([project('old', 'Alpha')], { new: { color: 'pink', archived: true } })
     const banner = await ingest(ownFile([project('new', 'Alpha')]), transport, { decide: { new: 'replace' } })
-    expect(prefs()).toEqual({})
+    expect(prefs()).toEqual({ new: { color: 'pink', archived: true } })
     expect(banner?.details ?? []).not.toContainEqual(expect.stringMatching(/is archived/))
   })
 
-  it('D36: nothing moves when the import is refused (the workspace changed under the preview)', async () => {
+  it('no entry changes when the import is refused (the workspace changed under the preview)', async () => {
     seed([project('old', 'Alpha'), project('x', 'Xray')], { old: { color: 'slate', archived: true }, new: { color: 'pink' } })
     const banner = await ingest(ownFile([project('new', 'Alpha')]), transport, {
       decide: { new: 'replace' },

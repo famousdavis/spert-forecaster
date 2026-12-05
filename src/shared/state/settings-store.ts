@@ -83,8 +83,6 @@ interface SettingsState {
   dropProjectPref: (projectId: string) => boolean
   /** A clone takes its source's colour, never its archive. */
   copyProjectColor: (fromId: string, toId: string) => boolean
-  /** D36: the target becomes exactly the source's entry (removed when the source has none), and the source goes. */
-  moveProjectPref: (fromId: string, toId: string) => boolean
 
   // Sign-out action — clears user-identifying attribution fields so they
   // don't persist to the next user on a shared browser (F2/F3).
@@ -245,12 +243,6 @@ export const useSettingsStore = create<SettingsState>()(
         const prefs = get().projectPrefs
         const color = projectPrefOf(prefs, fromId).color
         return applyEntries([[toId, { ...projectPrefOf(prefs, toId), color }]])
-      },
-      moveProjectPref: (fromId, toId) => {
-        if (isUnsafePrefKey(fromId) || isUnsafePrefKey(toId)) return false
-        if (fromId === toId) return true
-        const source = projectPrefOf(get().projectPrefs, fromId)
-        return applyEntries([[fromId, {}], [toId, source]])
       },
 
       // Sign-out and account change (the two callers): the attribution, and this person's

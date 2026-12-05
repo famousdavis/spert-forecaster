@@ -88,39 +88,3 @@ export function importSaveFailureText(err: unknown, name: string, access: Projec
   if (access === 'owner') return `"${name}" wasn't saved — the cloud refused it, so your list keeps the version in the cloud.`
   return `"${name}" wasn't saved — the cloud refused it. Your access to this project may have changed.`
 }
-
-/** Why a name-conflict Replace did not happen (v0.54.3, f2b). */
-export type ReplaceRefusal = 'offline' | 'gone' | 'not-owner' | 'refused' | 'failed'
-
-// Owner-approved wording (f2b rulings R3, 2026-11-29). Change it only with the owner.
-const REPLACE_REFUSED: Record<Exclude<ReplaceRefusal, 'failed'>, (name: string) => string> = {
-  offline: (name) =>
-    `"${name}" wasn't replaced — you seem to be offline, so your list keeps the project as it is in the cloud. Import the file again when you're back online.`,
-  gone: (name) =>
-    `"${name}" wasn't replaced — the project was deleted elsewhere, so it will leave your list. Import the file again to add it.`,
-  'not-owner': (name) =>
-    `"${name}" wasn't replaced — only the project's owner can replace it, and you no longer are. Your list keeps the project as it is in the cloud.`,
-  refused: (name) => `"${name}" wasn't replaced — the cloud refused it, so your list keeps the project as it is in the cloud.`,
-}
-
-/** The toast for a name-conflict Replace that did not happen. Any other failure keeps the import's own text. */
-export const replaceRefusalText = (reason: ReplaceRefusal, name: string): string =>
-  reason === 'failed' ? importSaveFailedText(name) : REPLACE_REFUSED[reason](name)
-
-/**
- * The reason a Replace's fresh read of the original refused (or `null`: go ahead).
- * A refused read is "no longer the owner": an owner can always read their own
- * project, so a refusal means this user no longer owns it.
- */
-export function replaceReadRefusal(
-  read: { ok: true; doc: { owner?: unknown } | null } | { ok: false; err: unknown },
-  uid: string,
-): ReplaceRefusal | null {
-  if (!read.ok) {
-    if (isPermissionDenied(read.err)) return 'not-owner'
-    const code = typeof read.err === 'object' && read.err !== null ? (read.err as { code?: unknown }).code : undefined
-    return code === 'unavailable' ? 'offline' : 'failed'
-  }
-  if (read.doc === null) return 'gone'
-  return read.doc.owner === uid ? null : 'not-owner'
-}

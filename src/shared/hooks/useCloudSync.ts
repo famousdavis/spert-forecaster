@@ -14,8 +14,6 @@ import {
   loadProjects,
   saveProject,
   saveProjectImmediate,
-  readProjectFromServer,
-  commitReplace,
   saveProjectUpdateImmediate,
   deleteProject,
   cancelPendingSaves,
@@ -33,9 +31,6 @@ import {
   createFailureText,
   deleteFailureText,
   importSaveFailureText,
-  isPermissionDenied,
-  replaceReadRefusal,
-  replaceRefusalText,
   saveFailureText,
   NOT_IN_CLOUD_SAVE_TEXT,
 } from '@/shared/firebase/firestore-errors'
@@ -277,9 +272,8 @@ export function useCloudSync(user: User | null, mode: 'local' | 'cloud') {
     // far as this browser knows.
     let latestViewIds = new Set<string>()
     // The latest cloud view itself, converted, as last merged into the store
-    // (v0.54.3, f2b). A Replace refused before it wrote anything raises no
-    // snapshot, so it re-applies this view to put the list back (applyLatestView).
-    // Null while no view has been merged: the zero-project guard skipped it.
+    // (v0.54.3). Null while no view has been merged: the zero-project guard
+    // skipped it.
     let latestView: { projects: Project[]; sprints: Sprint[]; roles: Record<string, ProjectAccess> } | null = null
 
     // The import's own saves still in flight, by project id (Brief 39). Merged
@@ -584,8 +578,7 @@ export function useCloudSync(user: User | null, mode: 'local' | 'cloud') {
      * Merge the latest cloud view into the store. Merged, never swapped in
      * (Brief 40): the store's order is kept, a project with a local write not
      * yet in this view keeps the store's version, and a merge that changes
-     * nothing writes nothing. Every snapshot comes through here, and so does a
-     * Replace refused before it wrote anything (v0.54.3, f2b), which raises none.
+     * nothing writes nothing. Every snapshot comes through here.
      */
     function applyLatestView(): void {
       if (latestView === null) return
@@ -839,34 +832,11 @@ export function useCloudSync(user: User | null, mode: 'local' | 'cloud') {
     }
 
     /**
-     * The name-conflict pairs a Replace verifies against the server (v0.54.3,
-     * f2b), winner id → original id: an owner's original in the latest view,
-     * replaced by a winner the view does not hold. Since Brief 39 only an owner
-     * is offered a name-conflict replace. Any other pair keeps the plain path:
-     * a create as this user with no members, and the ordinary delete.
-     *
-     * ⚠️ The CACHED owner only decides which path a pair takes. The winner's
-     * owner and members come from replaceFromServer's fresh read, never from
-     * docMetaRef: it holds the last snapshot this browser applied, and a member
-     * removed since (on another device, or by the admin tool's deletion
-     * cascade) used to be written back into the winner (f2b).
-     */
-    function replacedPairsToVerify(replacedIdMap: Map<string, string>, uid: string): Map<string, string> {
-      const pairs = new Map<string, string>()
-      for (const [existingId, winnerId] of replacedIdMap) {
-        const oldDoc = docMetaRef.current.get(existingId)
-        if (oldDoc && oldDoc.owner === uid && latestViewIds.has(existingId) && !latestViewIds.has(winnerId)) {
-          pairs.set(winnerId, existingId)
-        }
-      }
-      return pairs
-    }
-
-    /**
      * Save one imported project (immediate): a create as a full document, as
      * this user with no members; an update with saveProject's mask, never owner
-     * or members (v0.54.2, f2a). A verified name-conflict winner does not come
-     * here (replaceFromServer).
+     * or members (v0.54.2, f2a). Every import write comes here, a replace's
+     * too: since v0.54.10 a replace keeps the existing id, so it is the masked
+     * update and never writes owner or members (A-01 D1).
      *
      * ⚠️ docMetaRef never forgets a document that left the view: re-importing a
      * project deleted elsewhere used to re-create it with its old members. A
@@ -913,106 +883,21 @@ export function useCloudSync(user: User | null, mode: 'local' | 'cloud') {
       if (left <= 0) importCreatesInFlight.delete(projectId)
     }
 
-    /**
-     * An owner's name-conflict Replace (v0.54.3, f2b): read the original from
-     * the SERVER, then create the winner with the server's owner and members and
-     * delete the original, in one batch.
-     *
-     * - Until it settles, the original is tombstoned and the winner is a create
-     *   in flight, so a raise built before the import neither appends the
-     *   original back nor drops the winner. The promise sits in
-     *   inFlightCreatePromises, so an edit or a delete of the winner meanwhile
-     *   chains behind it, as behind any create (Branch B, Case 2), and never
-     *   takes Branch A's create with no members.
-     * - A read that refuses (offline, gone, no longer the owner, or any other
-     *   rejection) writes nothing and raises no snapshot: the markers clear and
-     *   the latest view is re-applied, so the winner leaves and the original
-     *   comes back.
-     * - A refused batch writes nothing either; the SDK rolls back both writes
-     *   and its raise restores the list.
-     *
-     * ⚠️ Accepted residual (William, 2026-11-29): one round trip between the read
-     * and the commit. A member removed inside it is re-admitted. A transaction
-     * would close it, but its writes get no latency compensation (see
-     * commitReplace).
-     */
-    function replaceFromServer(winner: Project, originalId: string, uid: string): void {
-      const winnerId = winner.id
-      pendingDeletes.add(originalId)
-      importCreatesInFlight.add(winnerId)
-      importSavesInFlight.set(winnerId, (importSavesInFlight.get(winnerId) ?? 0) + 1)
-      const settle = () => {
-        pendingDeletes.delete(originalId)
-        releaseImportSave(winnerId)
-        inFlightCreatePromises.delete(winnerId)
-      }
-      const refuse = (reason: Parameters<typeof replaceRefusalText>[0]) => {
-        settle()
-        applyLatestView()
-        toast.error(replaceRefusalText(reason, winner.name))
-      }
-      const replace = readProjectFromServer(originalId)
-        .then((doc) => ({ ok: true as const, doc }), (err: unknown) => ({ ok: false as const, err }))
-        .then(async (read) => {
-          if (cancelled || auth?.currentUser?.uid !== uid) throw new Error('Replace abandoned: the cloud session ended.')
-          const refusal = replaceReadRefusal(read, uid)
-          if (refusal !== null || !read.ok || read.doc === null) {
-            if (!read.ok) console.error(`Cloud read for the replace of ${originalId} failed:`, read.err)
-            refuse(refusal ?? 'failed')
-            throw new Error('Replace refused before any write.')
-          }
-          // The store's winner at commit time, so an edit made during the read is in it.
-          const state = useProjectStore.getState()
-          const current = state.projects.find((p) => p.id === winnerId) ?? winner
-          const doc = projectToFirestoreDoc(
-            current,
-            state.sprints,
-            uid,
-            read.doc,
-            state._originRef || getWorkspaceId(),
-            state._changeLog
-          )
-          try {
-            await commitReplace(originalId, winnerId, doc)
-          } catch (err) {
-            console.error(`Cloud replace of ${originalId} by ${winnerId} failed:`, err)
-            settle()
-            toast.error(replaceRefusalText(isPermissionDenied(err) ? 'refused' : 'failed', winner.name))
-            throw err
-          }
-          if (auth?.currentUser?.uid !== uid) return
-          docMetaRef.current.delete(originalId)
-          docMetaRef.current.set(winnerId, doc)
-          settle()
-        })
-      inFlightCreatePromises.set(winnerId, replace)
-      replace.catch(() => {})
-    }
-
     function handleImportEvent(event: Extract<SyncEvent, { type: 'project:import' }>, uid: string): void {
       cancelSupersededWrites([...event.savedIds, ...event.deletedIds])
       const saved = new Set(event.savedIds)
-      const inStore = new Set(useProjectStore.getState().projects.map((p) => p.id))
-      const verified = replacedPairsToVerify(event.replacedIdMap, uid)
-      // A pair is replaced by its batch only if the winner is saved here; else the original takes the ordinary delete.
-      for (const winnerId of [...verified.keys()]) if (!saved.has(winnerId) || !inStore.has(winnerId)) verified.delete(winnerId)
-      const replacedByBatch = new Set(verified.values())
       // Brief 40's third constraint: delete only what the import removed, and
       // only if this account's cloud holds it (the latest view) or this browser
       // is creating it — through the ordinary delete path, with its tombstone.
       // An id never written, or held without any cloud view (V1), is skipped.
-      // A verified Replace's original is deleted in the Replace's own batch.
+      // Only Replace all deletes; a merge import's replace keeps the id (v0.54.10).
       for (const projectId of event.deletedIds) {
-        if (replacedByBatch.has(projectId)) continue
         if (latestViewIds.has(projectId) || inFlightCreatePromises.has(projectId)) {
           handleSyncEvent({ type: 'project:delete', projectId })
         }
       }
       for (const project of useProjectStore.getState().projects) {
-        if (!saved.has(project.id)) continue
-        const originalId = verified.get(project.id)
-        if (originalId === undefined) saveImportedProject(project, uid)
-        else replaceFromServer(project, originalId, uid)
+        if (saved.has(project.id)) saveImportedProject(project, uid)
       }
     }
 

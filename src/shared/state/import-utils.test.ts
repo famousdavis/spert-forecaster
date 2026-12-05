@@ -535,12 +535,6 @@ describe('applyImportDecisions', () => {
       expect(mergedSprints[0].id).toBe('s-new')
     })
 
-    it('does NOT add an entry to replacedIdMap for ID-conflict replace (same id)', () => {
-      const { existing, existingSprints, conflicts, incoming, decisions } = setupIdReplace()
-      const { result } = applyImportDecisions(existing, existingSprints, incoming, decisions, conflicts)
-      expect(result.replacedIdMap.size).toBe(0)
-    })
-
     it('adds the existing id to replacedExistingIds', () => {
       const { existing, existingSprints, conflicts, incoming, decisions } = setupIdReplace()
       const { result } = applyImportDecisions(existing, existingSprints, incoming, decisions, conflicts)
@@ -561,17 +555,17 @@ describe('applyImportDecisions', () => {
       return { existing, existingSprints, conflicts, incoming, decisions }
     }
 
-    it('substitutes incoming project in same slot — winner has incoming id', () => {
+    it('R-1a (A-01 D1) substitutes the incoming project in the same slot, keeping the EXISTING id (known-bad: the winner takes the file id)', () => {
       const { existing, existingSprints, conflicts, incoming, decisions } = setupNameReplace()
       const { mergedProjects } = applyImportDecisions(existing, existingSprints, incoming, decisions, conflicts)
       expect(mergedProjects).toHaveLength(1)
-      expect(mergedProjects[0].id).toBe('new-id')
+      expect(mergedProjects[0]).toMatchObject({ id: 'old-id', name: 'Shared' })
     })
 
-    it('adds an entry to replacedIdMap mapping existing.id → incoming.id', () => {
+    it('R-1b (A-01 D1) re-keys the claim\'s sprints to the existing id, and the existing project\'s old sprints are gone (known-bad: sprints keep the file id, which B-14 sets aside in the cloud)', () => {
       const { existing, existingSprints, conflicts, incoming, decisions } = setupNameReplace()
-      const { result } = applyImportDecisions(existing, existingSprints, incoming, decisions, conflicts)
-      expect(result.replacedIdMap.get('old-id')).toBe('new-id')
+      const { mergedSprints } = applyImportDecisions(existing, existingSprints, incoming, decisions, conflicts)
+      expect(mergedSprints.map((s) => ({ id: s.id, projectId: s.projectId }))).toEqual([{ id: 's-new', projectId: 'old-id' }])
     })
 
     it('replaces existing sprints with incoming sprints (existing sprints dropped)', () => {
@@ -621,7 +615,9 @@ describe('applyImportDecisions', () => {
       ])
       const { mergedProjects, result } = applyImportDecisions(existing, [], incoming, decisions, conflicts)
       expect(mergedProjects).toHaveLength(1)
-      expect(mergedProjects[0].id).toBe('i-1')
+      // The winner keeps the slot's id (v0.54.10); the loser is named by the downgrade.
+      expect(mergedProjects[0].id).toBe('e-1')
+      expect(result.downgrades.map((d) => d.incomingProjectId)).toEqual(['i-2'])
       expect(result.replaced).toBe(1)
       expect(result.skipped).toBe(1)
     })
@@ -639,8 +635,8 @@ describe('applyImportDecisions', () => {
       const decisions = new Map<string, ConflictAction>()
       decisions.set('i-2', 'replace')
       decisions.set('i-1', 'replace')
-      const { mergedProjects } = applyImportDecisions(existing, [], incoming, decisions, conflicts)
-      expect(mergedProjects[0].id).toBe('i-1')
+      const { result } = applyImportDecisions(existing, [], incoming, decisions, conflicts)
+      expect(result.downgrades.map((d) => d.incomingProjectId)).toEqual(['i-2'])
     })
   })
 
@@ -751,7 +747,7 @@ describe('applyImportDecisions', () => {
         makeSprint({ id: 'sC-old', projectId: 'c-existing', sprintNumber: 1 }),
       ]
 
-      // incoming: A' (id-conflict skip), B' (name-conflict replace, new id), D' (copy from name-conflict with new), E' (added new).
+      // incoming: A' (id-conflict skip), B' (name-conflict replace, keeps b-existing's id), D' (copy from name-conflict with new), E' (added new).
       const A_inc = makeProject({ id: 'a-existing', name: 'A-prime' })
       const B_inc = makeProject({ id: 'b-new-id', name: 'B' })
       const D_inc = makeProject({ id: 'd-inc', name: 'C' })   // copy because name conflicts with C
@@ -787,10 +783,10 @@ describe('applyImportDecisions', () => {
         conflicts,
       )
 
-      // Slots: [A(unchanged), B-replaced-with-incoming, C(unchanged), copy-of-D, E-added]
+      // Slots: [A(unchanged), B-replaced-with-incoming (same id), C(unchanged), copy-of-D, E-added]
       expect(mergedProjects).toHaveLength(5)
       expect(mergedProjects[0].id).toBe('a-existing')
-      expect(mergedProjects[1].id).toBe('b-new-id')
+      expect(mergedProjects[1]).toMatchObject({ id: 'b-existing', name: 'B' })
       expect(mergedProjects[2].id).toBe('c-existing')
       // copy is appended after pass-2 array
       const copyProject = mergedProjects.find((p) => p.name.endsWith(' - Copy (1)'))!
@@ -809,7 +805,8 @@ describe('applyImportDecisions', () => {
       expect(result.copied).toBe(1)     // D
       expect(result.replaced).toBe(1)   // B
       expect(result.skipped).toBe(1)    // A
-      expect(result.replacedIdMap.get('b-existing')).toBe('b-new-id')
+      expect(mergedSprints.find((s) => s.id === 'sB-new')?.projectId).toBe('b-existing')
+      expect(mergedProjects.some((p) => p.id === 'b-new-id')).toBe(false)
       expect(result.replacedExistingIds.has('b-existing')).toBe(true)
     })
   })

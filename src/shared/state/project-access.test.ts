@@ -119,10 +119,10 @@ describe('an import names its whole cloud footprint, and nothing else (known-bad
     expect(smartImport(projectFile([fileProject('imp', 'New')]), []).ok).toBe(true)
     expect([importEvent()?.savedIds, importEvent()?.deletedIds]).toEqual([['imp'], []])
   })
-  it('an owner\'s name-conflict replace: saves the winner, deletes the original', () => {
+  it('an owner\'s name-conflict replace saves the original\'s id and deletes nothing (v0.54.10, A-01 D1)', () => {
     seedStore('owner')
     expect(smartImport(projectFile([fileProject('win', 'P')]), [['win', 'replace']]).ok).toBe(true)
-    expect([importEvent()?.savedIds, importEvent()?.deletedIds]).toEqual([['win'], ['p']])
+    expect([importEvent()?.savedIds, importEvent()?.deletedIds]).toEqual([['p'], []])
   })
   it('an editor\'s ID-conflict replace is allowed and saves that project', () => {
     seedStore('editor')

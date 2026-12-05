@@ -254,10 +254,8 @@ export type ImportDecisionResult = {
   copied: number
   replaced: number
   updated: number
-  // Keyed by EXISTING project ID → incoming project ID. ONLY populated for
-  // name-conflict replaces (existingId ≠ winner.id).
-  replacedIdMap: Map<string, string>
   // Set of ALL existing project IDs replaced (ID-conflict AND name-conflict).
+  // Since v0.54.10 every replace keeps the existing id, so there is no id map.
   replacedExistingIds: Set<string>
   // ⚠️ DISTINCT from replacedExistingIds, and deliberately not merged into it.
   // replacedExistingIds drives exactly three consumers — sprint drop (:329),
@@ -833,6 +831,10 @@ export function mergeProjectForUpdate(
 // too — which is why breaking it reaches project-store.test.ts. That is
 // redundancy, not coincidence.
 //
+// v0.54.10: replacedIdMap is gone (every replace keeps the existing id), so the
+// third probe no longer exists. Its successor is "the winner keeps the FILE's
+// id", which the in-place tests here, in project-store and in the cloud kill.
+//
 // ⚠️ Coverage percentage was NOT the basis. The census read this target at
 // 96.2% and read `build-snapshot` at 84.0%; measured by perturbation the
 // second came in at 1 of 5. The 4-of-4 is the evidence; the percentage merely
@@ -949,7 +951,6 @@ export function applyImportDecisions(
   const disclosures: UpdateDisclosure[] = []
   let replaced = 0
   let updated = 0
-  const replacedIdMap = new Map<string, string>()
   for (const existingProject of existingProjects) {
     const claim = winningBySlotId.get(existingProject.id)
     // ⚠️ READ SITE 2 of 3. Without the discriminator an `update` falls into the
@@ -959,11 +960,15 @@ export function applyImportDecisions(
     // drop, burnUpConfigs clear, forecast-store clear.
     if (claim?.action === 'replace') {
       // SD-6: a Story Map replace keeps the fields Story Map never authors.
-      mergedProjects.push(replacementProject(existingProject, claim.project, incoming.exportType))
+      // v0.54.10 (A-01 D1): the winner takes the EXISTING id, for a name
+      // conflict too (an id conflict's ids are already equal). The project is
+      // replaced in place: its link, its place in every list and its sharing
+      // stay, and the cloud write is the ordinary masked update.
+      mergedProjects.push({
+        ...replacementProject(existingProject, claim.project, incoming.exportType),
+        id: existingProject.id,
+      })
       replacedExistingIds.add(existingProject.id)
-      if (conflictByIncomingId.get(claim.project.id)?.type === 'name') {
-        replacedIdMap.set(existingProject.id, claim.project.id)
-      }
       replaced++
     } else if (claim?.action === 'update') {
       const ts = timestamp()
@@ -1008,14 +1013,16 @@ export function applyImportDecisions(
     if (updatedExistingIds.has(s.projectId)) continue
     mergedSprints.push(s)
   }
-  for (const [, claim] of winningBySlotId) {
+  for (const [slotId, claim] of winningBySlotId) {
     // ⚠️ READ SITE 3 of 3. Without the discriminator an updated project also
     // receives its incoming sprints here, ON TOP of the merged set —
     // duplicate sprint ids AND duplicate sprintNumbers, which is precisely the
     // anchor drift §4.1 refuses an update to prevent.
     if (claim.action !== 'replace') continue
+    // Re-keyed to the slot's id, which the winner now carries (v0.54.10). B-14:
+    // the cloud keeps a sprint only when its projectId is its document's id.
     for (const s of incoming.sprints.filter((s) => s.projectId === claim.project.id)) {
-      mergedSprints.push(s)
+      mergedSprints.push({ ...s, projectId: slotId })
     }
   }
   mergedSprints.push(...updateSprints)
@@ -1070,7 +1077,6 @@ export function applyImportDecisions(
       copied,
       replaced,
       updated,
-      replacedIdMap,
       replacedExistingIds,
       updatedExistingIds,
       disclosures,

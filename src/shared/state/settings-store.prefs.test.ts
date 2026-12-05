@@ -104,7 +104,6 @@ describe('setProjectArchived', () => {
     store().setProjectArchived('p1', true)
     store().setProjectColor('p1', 'pink')
     store().copyProjectColor('p1', 'p2')
-    store().moveProjectPref('p2', 'p3')
     store().dropProjectPref('p1')
     expect(emitted.length).toBeGreaterThan(0)
     expect(emitted.filter((e) => e.type !== 'prefs:save')).toEqual([])
@@ -149,54 +148,6 @@ describe('Delete (dropProjectPref)', () => {
     expect(emitted).toEqual([
       { type: 'prefs:save', changes: [{ projectId: 'p1', field: 'color' }, { projectId: 'p1', field: 'archived' }] },
     ])
-  })
-})
-
-describe('D36: moveProjectPref is exact', () => {
-  it('the target becomes the source entry, and the source goes', () => {
-    seed({ old: { color: 'slate', archived: true } })
-    expect(store().moveProjectPref('old', 'new')).toBe(true)
-    expect(store().projectPrefs).toEqual({ new: { color: 'slate', archived: true } })
-    expect(emitted).toEqual([
-      {
-        type: 'prefs:save',
-        changes: [
-          { projectId: 'old', field: 'color' },
-          { projectId: 'old', field: 'archived' },
-          { projectId: 'new', field: 'color' },
-          { projectId: 'new', field: 'archived' },
-        ],
-      },
-    ])
-  })
-
-  it('replaces whatever the target held (an orphan entry on the file id does not survive)', () => {
-    seed({ old: { color: 'slate' }, new: { color: 'pink', archived: true } })
-    store().moveProjectPref('old', 'new')
-    expect(store().projectPrefs).toEqual({ new: { color: 'slate' } })
-  })
-
-  it('removes the target entry when the source has none (C-4)', () => {
-    seed({ new: { color: 'pink', archived: true } })
-    expect(store().moveProjectPref('old', 'new')).toBe(true)
-    expect(store().projectPrefs).toEqual({})
-    expect(emitted).toEqual([
-      { type: 'prefs:save', changes: [{ projectId: 'new', field: 'color' }, { projectId: 'new', field: 'archived' }] },
-    ])
-  })
-
-  it('a move onto itself changes nothing', () => {
-    seed({ a: { color: 'teal' } })
-    expect(store().moveProjectPref('a', 'a')).toBe(true)
-    expect(store().projectPrefs).toEqual({ a: { color: 'teal' } })
-    expect(emitted).toEqual([])
-  })
-
-  it('refuses an unsafe source or target', () => {
-    seed({ a: { color: 'teal' } })
-    expect(store().moveProjectPref('a', '__proto__')).toBe(false)
-    expect(store().moveProjectPref('constructor', 'a')).toBe(false)
-    expect(store().projectPrefs).toEqual({ a: { color: 'teal' } })
   })
 })
 
