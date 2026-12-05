@@ -13,6 +13,7 @@ import {
   declaresProjectSubsetExport,
 } from './import-limits'
 import { isValidIsoDate } from '@/shared/lib/dates'
+import { UNTITLED, isWhitespaceOnly } from '@/shared/lib/untitled'
 
 export interface ExportData {
   version: string
@@ -44,6 +45,17 @@ function isValidNumber(value: unknown, min: number, max: number): boolean {
 }
 
 const isNonEmptyString = (v: unknown): boolean => typeof v === 'string' && v.length > 0
+
+/**
+ * A whitespace-only `name` becomes "Untitled", in place (v0.54.9, F4), before the name rule
+ * runs. An empty name is still refused: Story Map never sends one (contract F07, F18), and
+ * this app's forms trim every name, so a blank one only comes from a hand-edited file or an
+ * older export. Rewritten rather than refused, so such a file still imports — a backup of
+ * this app's own included. Separate from `validateImportData` to keep its complexity where it is.
+ */
+function untitleWhitespaceName(record: Record<string, unknown>): void {
+  if (isWhitespaceOnly(record.name)) record.name = UNTITLED
+}
 
 /**
  * The most milestones a project may carry in THIS file. The first matching row
@@ -228,6 +240,7 @@ export function validateImportData(data: unknown): data is ExportData {
     }
     projectIds.add(p.id)
 
+    untitleWhitespaceName(p)
     if (typeof p.name !== 'string' || !p.name) {
       throw new Error(`Project at index ${i} is missing a valid "name".`)
     }
@@ -272,6 +285,7 @@ export function validateImportData(data: unknown): data is ExportData {
           throw new Error(`Project ${i}, duplicate milestone ID "${m.id}" at index ${j}.`)
         }
         milestoneIds.add(m.id)
+        untitleWhitespaceName(m)
         if (typeof m.name !== 'string' || !m.name) {
           throw new Error(`Project ${i}, milestone at index ${j} is missing a valid "name".`)
         }

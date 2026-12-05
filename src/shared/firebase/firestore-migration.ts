@@ -3,29 +3,105 @@
 // See LICENSE file in the project root for full license text.
 
 // One-way local-to-cloud migration.
-// Uploads all localStorage projects to Firestore with collision detection.
+// Uploads all localStorage projects to Firestore, each under its own id where it can be.
 
 import { useProjectStore } from '@/shared/state/project-store'
 import { useSettingsStore } from '@/shared/state/settings-store'
 import { getWorkspaceId, appendChangeLogEntry } from '@/shared/state/storage'
 import { projectToFirestoreDoc, settingsToFirestoreDoc } from './firestore-converters'
-import { saveProjectImmediate, saveSettingsImmediate, projectExists, uploadProjectPrefs } from './firestore-driver'
+import {
+  saveProjectImmediate,
+  saveProjectUpdateImmediate,
+  saveSettingsImmediate,
+  readProjectFromServer,
+  uploadProjectPrefs,
+} from './firestore-driver'
+import { isPermissionDenied } from './firestore-errors'
+import { clearRecordedCloudIds, recordCloudId, recordedCloudId } from './migration-id-map'
 import { projectPrefOf } from '@/shared/lib/project-prefs'
 import { upsertProfile } from './profileWrites'
-import type { FirestoreProfileDoc } from './types'
+import type { FirestoreProfileDoc, FirestoreProjectDoc } from './types'
 
 export interface MigrationResult {
   projectsUploaded: number
   projectsSkipped: number
   settingsUploaded: boolean
   errors: string[]
+  /**
+   * The names of the projects saved under a new id, because another account already holds theirs
+   * (v0.54.9). A notice, not an error: the upload still succeeded, and the switch completes.
+   */
+  reassigned: string[]
+}
+
+/**
+ * Where a project goes in the cloud, and the write that puts it there (v0.54.9, F1: "create
+ * first, own in place"). Returns the id it was saved under.
+ *
+ * ⚠️ There is no existence check. The rules refuse a read of a document that does not exist,
+ * exactly as they refuse a read of another account's, so "does this id exist?" has no answer
+ * for an id this account does not hold. From v0.42.1 the old check took that refusal as a
+ * collision: every first upload gave every project a new id and reported an error, the mode
+ * stayed local, and each retry added another copy of every project.
+ *
+ *   target = the id an earlier, partial upload recorded for this project, else its own id
+ *   read the target from the server:
+ *     this account owns it           → the masked update in place (no owner, no members key)
+ *     readable, another owner's      → a new id: create, record
+ *     refused                        → create at the target; if that is refused too, a new id:
+ *                                      create, record
+ *     anything else (offline…)       → throw: nothing is written, the caller reports an error
+ *
+ * Every create is `build(id)` = projectToFirestoreDoc with no existing doc: owner = uid,
+ * members {}. No write here adds a members key to, or changes the owner of, a document that
+ * exists (A-01).
+ */
+async function placeProject(
+  uid: string,
+  localId: string,
+  build: (cloudId: string) => FirestoreProjectDoc,
+): Promise<string> {
+  const target = recordedCloudId(uid, localId) ?? localId
+  const createUnderNewId = async () => {
+    const newId = crypto.randomUUID()
+    // Recorded before the write: if the write lands but its answer is lost, the next click
+    // still finds this id instead of making another copy.
+    recordCloudId(uid, localId, newId)
+    await saveProjectImmediate(newId, build(newId))
+    return newId
+  }
+
+  let existing: FirestoreProjectDoc | null
+  try {
+    existing = await readProjectFromServer(target)
+  } catch (err) {
+    if (!isPermissionDenied(err)) throw err
+    try {
+      await saveProjectImmediate(target, build(target))
+      return target
+    } catch (createErr) {
+      if (!isPermissionDenied(createErr)) throw createErr
+      return createUnderNewId()
+    }
+  }
+  if (existing === null) {
+    await saveProjectImmediate(target, build(target))
+    return target
+  }
+  if (existing.owner === uid) {
+    await saveProjectUpdateImmediate(target, build(target))
+    return target
+  }
+  return createUnderNewId()
 }
 
 /**
  * Migrate all local data to Firestore.
  * - Each project becomes a Firestore document with denormalized sprints.
  * - Dataset-level _originRef and _changeLog are copied per-project.
- * - Collision detection: if project ID already exists in Firestore, generate new ID.
+ * - Each project is placed by `placeProject`: under its own id when it can be, else a new one.
+ * - A retry after a partial failure reaches the documents the earlier attempt wrote, so it makes
+ *   no copies; the recorded ids are forgotten once an upload succeeds in full.
  */
 export async function migrateLocalToCloud(
   uid: string,
@@ -36,14 +112,15 @@ export async function migrateLocalToCloud(
     projectsSkipped: 0,
     settingsUploaded: false,
     errors: [],
+    reassigned: [],
   }
 
   const projectState = useProjectStore.getState()
   const settingsState = useSettingsStore.getState()
   const { projects, sprints, _originRef, _changeLog } = projectState
   const originRef = _originRef || getWorkspaceId()
-  // v0.50.0: each project this upload writes, under the id it has in the cloud (reassigned on a
-  // collision below). Only these projects' tile colours and archives go up.
+  // v0.50.0: each project this upload writes, under the id it has in the cloud (a new one when
+  // another account holds its own: placeProject). Only these projects' tile colours and archives go up.
   const uploaded: { localId: string; cloudId: string }[] = []
 
   // Append migration event to changelog
@@ -67,54 +144,28 @@ export async function migrateLocalToCloud(
 
   // Upload each project
   for (const project of projects) {
-    try {
-      // Check for collision
-      let projectId = project.id
-      try {
-        const exists = await projectExists(projectId)
-        if (exists) {
-          // Generate new ID to avoid collision
-          projectId = crypto.randomUUID()
-          result.errors.push(`Project "${project.name}" had ID collision, assigned new ID`)
-        }
-      } catch {
-        // permission-denied = belongs to someone else, generate new ID.
-        // Say so. This branch used to reassign silently while projectsUploaded++
-        // still ran, so a reassignment forced by another account owning that id
-        // reached the user as an unqualified success — with none of the
-        // downstream consequences of a changed id visible anywhere.
-        projectId = crypto.randomUUID()
-        result.errors.push(
-          `Project "${project.name}" could not be checked for an ID collision, assigned new ID`
-        )
-      }
-
-      const projectWithId = { ...project, id: projectId }
-
-      // ⚠️ REMAP THE SPRINTS WHENEVER THE ID WAS REASSIGNED.
-      // projectToFirestoreDoc:28 selects sprints with `s.projectId === project.id`.
-      // Handing it the reassigned project alongside the untouched store array
-      // matched NOTHING — every sprint still carried the old id — so the document
-      // uploaded with `sprints: []` while `projectsUploaded++` still reported
-      // success. Migration is one-way, and useCloudSync's data-loss guard counts
-      // PROJECTS (`projects.length === 0`), so a project holding zero sprints does
-      // not trip it: the empty cloud doc then replaced the local sprint history
-      // permanently. `import-utils.ts:694` already remaps on its own id mint.
-      const projectSprints = sprints
-        .filter((s) => s.projectId === project.id)
-        .map((s) => (s.projectId === projectId ? s : { ...s, projectId }))
-
-      const doc = projectToFirestoreDoc(
-        projectWithId,
-        projectSprints,
+    // ⚠️ REMAP THE SPRINTS WHENEVER THE ID IS REASSIGNED.
+    // projectToFirestoreDoc:28 selects sprints with `s.projectId === project.id`. Handing it the
+    // reassigned project alongside the untouched store array matched NOTHING, so the document
+    // uploaded with `sprints: []` while `projectsUploaded++` still reported success, and the empty
+    // cloud doc then replaced the local sprint history for good (useCloudSync's data-loss guard
+    // counts PROJECTS). `import-utils.ts:694` already remaps on its own id mint.
+    const build = (cloudId: string) =>
+      projectToFirestoreDoc(
+        { ...project, id: cloudId },
+        sprints
+          .filter((s) => s.projectId === project.id)
+          .map((s) => (s.projectId === cloudId ? s : { ...s, projectId: cloudId })),
         uid,
-        undefined, // no existing doc
+        undefined, // every create is a new document: owner uid, members {} (A-01)
         originRef,
-        migrationLog
+        migrationLog,
       )
-      await saveProjectImmediate(projectId, doc)
+    try {
+      const cloudId = await placeProject(uid, project.id, build)
       result.projectsUploaded++
-      uploaded.push({ localId: project.id, cloudId: projectId })
+      uploaded.push({ localId: project.id, cloudId })
+      if (cloudId !== project.id) result.reassigned.push(project.name)
     } catch (err) {
       result.errors.push(`Failed to upload project "${project.name}": ${err}`)
     }
@@ -151,5 +202,6 @@ export async function migrateLocalToCloud(
     result.errors.push(`Settings upload failed: ${err}`)
   }
 
+  if (result.errors.length === 0) clearRecordedCloudIds(uid)
   return result
 }

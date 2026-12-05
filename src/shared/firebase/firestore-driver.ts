@@ -550,14 +550,6 @@ export function subscribeToUserProjects(
   }
 }
 
-/** Check if a project document exists. */
-export async function projectExists(projectId: string): Promise<boolean> {
-  if (!db) return false
-  const ref = doc(db, COLLECTIONS.projects, projectId)
-  const snap = await getDoc(ref)
-  return snap.exists()
-}
-
 // --- Settings operations ---
 
 /** Load user settings from Firestore. */

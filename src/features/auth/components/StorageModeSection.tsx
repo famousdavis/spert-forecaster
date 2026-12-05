@@ -15,6 +15,7 @@ import { normalizeDisplayName } from '@/features/auth/lib/display-name'
 import { exportWorkspaceBackup } from '@/features/projects/lib/export-backup'
 import { useFirstCloudLoadWindow } from '../hooks/useFirstCloudLoadWindow'
 import { EXPORT_BACKUP_LABEL, SIGN_OUT_WARNING, SWITCH_TO_LOCAL_WARNING } from '../lib/first-load-warnings'
+import { reassignedNotice } from '../lib/migration-notice'
 import { SignInButtons } from './SignInButtons'
 import { UploadConfirmPanel } from './UploadConfirmPanel'
 
@@ -115,6 +116,7 @@ export function StorageModeSection() {
         projectsSkipped: 0,
         settingsUploaded: false,
         errors: [`Migration failed: ${err}`],
+        reassigned: [],
       })
     } finally {
       setIsReUploading(false)
@@ -245,6 +247,9 @@ export function StorageModeSection() {
                       `${migrationResult.projectsSkipped} skipped (already in cloud)`}
                     {migrationResult.settingsUploaded && '. Settings synced.'}
                   </p>
+                  {reassignedNotice(migrationResult.reassigned) && (
+                    <p className="text-spert-text dark:text-gray-200 mt-1">{reassignedNotice(migrationResult.reassigned)}</p>
+                  )}
                 </>
               )}
               <button

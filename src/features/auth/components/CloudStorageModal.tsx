@@ -14,6 +14,8 @@ import { normalizeDisplayName } from '@/features/auth/lib/display-name'
 import { exportWorkspaceBackup } from '@/features/projects/lib/export-backup'
 import { useFirstCloudLoadWindow } from '../hooks/useFirstCloudLoadWindow'
 import { EXPORT_BACKUP_LABEL, SIGN_OUT_WARNING, SWITCH_TO_LOCAL_WARNING } from '../lib/first-load-warnings'
+import { reassignedNotice } from '../lib/migration-notice'
+import type { MigrationResult } from '@/shared/firebase/firestore-migration'
 import { SignInButtons } from './SignInButtons'
 import { UploadConfirmPanel } from './UploadConfirmPanel'
 import { modalSurfaceProps } from '@/shared/lib/modal-surface'
@@ -58,6 +60,9 @@ export function CloudStorageModal({ isOpen, onClose, returnFocusTo }: CloudStora
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false)
   // The agreement shown before a first sign-in, as SignInButtons reports it (v0.50.6).
   const [signInAgreementOpen, setSignInAgreementOpen] = useState(false)
+  // v0.54.9 (F1): the projects an upload from this window saved under a new id, named here, where
+  // the user started it. Cleared when the window closes.
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null)
   // Brief 40: until the first cloud load succeeds, this browser's copy may be
   // the only copy of some work, and both exits here remove it — so they warn
   // first and offer a backup. Outside the window both behave as they always have.
@@ -78,6 +83,7 @@ export function CloudStorageModal({ isOpen, onClose, returnFocusTo }: CloudStora
     setShowUploadConfirm(false)
     setShowSwitchToLocalConfirm(false)
     setShowSignOutConfirm(false)
+    setUploadNotice(null)
     onClose()
   }, [onClose])
 
@@ -130,7 +136,8 @@ export function CloudStorageModal({ isOpen, onClose, returnFocusTo }: CloudStora
     setShowSwitchToLocalConfirm(true)
   }, [mode])
 
-  const handleUploadSuccess = useCallback(() => {
+  const handleUploadSuccess = useCallback((result: MigrationResult) => {
+    setUploadNotice(reassignedNotice(result.reassigned))
     setMode('cloud')
     setShowUploadConfirm(false)
   }, [setMode])
@@ -289,12 +296,17 @@ export function CloudStorageModal({ isOpen, onClose, returnFocusTo }: CloudStora
                 )}
 
                 {isSignedInCloud && user && (
-                  <div className="mt-3">
+                  <div className="mt-3 space-y-3">
                     <IdentityCard
                       displayName={displayName}
                       email={user.email ?? ''}
                       onSignOut={handleCloudSignOutClick}
                     />
+                    {uploadNotice && (
+                      <p role="status" className="text-xs text-spert-text dark:text-gray-200">
+                        {uploadNotice}
+                      </p>
+                    )}
                   </div>
                 )}
               </section>

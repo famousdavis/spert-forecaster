@@ -3,6 +3,7 @@
 // See LICENSE file in the project root for full license text.
 
 import type { InviteClaimSettledDetail } from '@/shared/firebase/types'
+import { UNTITLED } from '@/shared/lib/untitled'
 
 /**
  * What the InvitationBanner says about a claim (v0.54.4, WI-3). Every sentence
@@ -39,9 +40,6 @@ export function appDisplayName(appId: string): string {
   return APP_NAMES_BY_APP_ID[appId] ?? appId
 }
 
-/** Landing's own fallback for a project with no name (`sendInvitationEmail.tsx`, `?? "Untitled"`). */
-export const UNTITLED = 'Untitled'
-
 /**
  * A claimed project's name as the banner shows it (v0.54.5, WI-3 ruling R9). Landing copies the project's name into
  * the invitation as it is, and its `?? "Untitled"` catches only a missing one, so an empty or whitespace-only name
@@ -68,10 +66,14 @@ export function claimedElsewhereMessage(apps: readonly string[]): string {
 export const CLAIM_TIMEOUT_MESSAGE =
   "We couldn't confirm your invitation. Check your connection, then open the link from your invitation email to try again."
 
-/** Outcome 3: the server answered with no rows. */
+/**
+ * Outcome 3: the server answered with no rows (wording R15, v0.54.9). No rows also answers an
+ * invitation this account has already accepted — the landing link opened a second time — so the
+ * sentence says that first.
+ */
 export function claimNoneMessage(email: string | null): string {
   const who = email ? email : 'the account you signed in with'
-  return `No pending invitation was found for ${who}. Check that this is the address the invitation was sent to, or ask the person who invited you to send a new one.`
+  return `No pending invitation was found for ${who}. If you have already accepted it, you should already have access. Otherwise, check that this is the address the invitation was sent to, or ask the person who invited you to send a new one.`
 }
 
 const TEMPORARY_MESSAGE =

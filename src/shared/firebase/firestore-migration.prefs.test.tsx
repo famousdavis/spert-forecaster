@@ -23,6 +23,9 @@ vi.mock('firebase/firestore', async () => {
     collection: vi.fn(),
     doc: (...args: [unknown, string, string]) => fake.current.doc(...args),
     getDoc: (ref: { path: string }) => fake.current.getDoc(ref),
+    // The upload's server read (v0.54.9). This fake answers a missing document with "absent", not
+    // the rules' refusal; firestore-migration.retry.test.ts covers the refusal.
+    getDocFromServer: (ref: { path: string }) => fake.current.getDoc(ref),
     getDocs: vi.fn(),
     getDocsFromServer: vi.fn(),
     setDoc: (...args: Parameters<typeof fake.current.setDoc>) => fake.current.setDoc(...args),
@@ -86,14 +89,15 @@ describe('migrateLocalToCloud: the uploaded projects\' entries, and no others', 
   })
 
   it('re-keys an entry whose project was given a new id in the cloud, and leaves the colliding cloud project\'s entry alone', async () => {
-    // `a` already exists in the cloud (someone's), so the upload gives the local `a` a new id.
-    fake.current.docs.set('spertforecaster_projects/a', { name: 'theirs' })
+    // `a` already exists in the cloud (someone else's), so the upload gives the local `a` a new id.
+    fake.current.docs.set('spertforecaster_projects/a', { name: 'theirs', owner: 'someone-else' })
     fake.current.docs.set(SETTINGS_PATH, { projectPrefs: { a: { color: 'slate' } } })
     seedLocal(['a'], { a: { color: 'pink', archived: true } })
     const result = await migrateLocalToCloud('u1', PROFILE)
     const newId = [...fake.current.docs.keys()].find((k) => k.startsWith('spertforecaster_projects/') && k !== 'spertforecaster_projects/a')!.split('/')[1]
     expect(newId).toBeTruthy()
-    expect(result.errors.some((e) => e.includes('assigned new ID'))).toBe(true)
+    expect(result.errors).toEqual([])
+    expect(result.reassigned).toEqual(['Project a'])
     expect(cloudPrefs()).toEqual({ a: { color: 'slate' }, [newId]: { color: 'pink', archived: true } })
   })
 
