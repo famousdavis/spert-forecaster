@@ -39,7 +39,7 @@ import { useProjectStore } from '@/shared/state/project-store'
 
 const TS = '2026-01-01T00:00:00.000Z'
 const ONE =
-  '"Alpha" was saved to your cloud as a separate project, because another account already has a project with the same identity (often one imported from the same file). Nothing in the other account changed.'
+  '“Alpha” was saved to your cloud as a separate project, because another account already has a project with the same ID (usually one imported from the same file). Nothing in that account changed.'
 const click = (el: Element) => act(async () => { fireEvent.click(el) })
 
 beforeEach(() => {
@@ -93,7 +93,7 @@ describe('reassignedNotice', () => {
   it('names several projects in one sentence', async () => {
     const { reassignedNotice } = await import('../lib/migration-notice')
     expect(reassignedNotice(['Alpha', 'Beta', 'Gamma'])).toBe(
-      '"Alpha", "Beta" and "Gamma" were saved to your cloud as separate projects, because other accounts already have projects with the same identity (often ones imported from the same file). Nothing in those accounts changed.',
+      '“Alpha”, “Beta” and “Gamma” were saved to your cloud as separate projects, because other accounts already have projects with the same IDs (usually ones imported from the same file). Nothing in those accounts changed.',
     )
     expect(reassignedNotice([])).toBeNull()
   })

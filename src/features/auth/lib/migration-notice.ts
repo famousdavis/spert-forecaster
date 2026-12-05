@@ -9,13 +9,15 @@ import { listNames } from './claim-wording'
  * or `null` when there were none. Shown in Settings and in the Cloud Storage window, wherever
  * the upload was started. A notice, not an error: the upload succeeded.
  *
+ * Owner-approved wording (2026-12-05). Change it only with the owner.
+ *
  * Another account holding the same id is most often a classmate or colleague who imported the
  * same file: an import keeps the file's ids.
  */
 export function reassignedNotice(names: readonly string[]): string | null {
   if (names.length === 0) return null
-  const quoted = listNames(names.map((n) => `"${n}"`))
+  const quoted = listNames(names.map((n) => `“${n}”`))
   return names.length === 1
-    ? `${quoted} was saved to your cloud as a separate project, because another account already has a project with the same identity (often one imported from the same file). Nothing in the other account changed.`
-    : `${quoted} were saved to your cloud as separate projects, because other accounts already have projects with the same identity (often ones imported from the same file). Nothing in those accounts changed.`
+    ? `${quoted} was saved to your cloud as a separate project, because another account already has a project with the same ID (usually one imported from the same file). Nothing in that account changed.`
+    : `${quoted} were saved to your cloud as separate projects, because other accounts already have projects with the same IDs (usually ones imported from the same file). Nothing in those accounts changed.`
 }
