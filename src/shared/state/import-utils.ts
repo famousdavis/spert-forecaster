@@ -140,10 +140,16 @@ export type ConflictAction = 'skip' | 'copy' | 'replace' | 'update'
 // ⚠️ BRIEF 39 — `access` is the user's access to the EXISTING project. Both
 // `replace` and `update` write that project, so neither is offered unless the
 // user may edit it (a viewer may not, nor may anyone on a project no cloud view
-// for this account contains); and a NAME-conflict `replace` also deletes the
-// original, which only its owner may do. The radiogroup, the defaults and the
-// store's write-time veto all pass it, so none of them can offer what the
-// cloud would refuse.
+// for this account contains). The radiogroup, the defaults and the store's
+// write-time veto all pass it, so none of them can offer what the cloud would
+// refuse.
+//
+// ⚠️ A NAME-conflict `replace` stays OWNER-ONLY (canDeleteProject), by ruling
+// (William, A-01 R1, 2026-12-05). Since v0.54.10 it no longer deletes the
+// original: it overwrites it in place, and the cloud would accept that from an
+// editor. The gate stays because a name match is weak evidence that the two are
+// the same project, and an editor cannot undo the overwrite. An ID-conflict
+// `replace` remains open to editors.
 export function availableActions(
   conflictType: 'id' | 'name',
   exportType: ParsedImportData['exportType'],

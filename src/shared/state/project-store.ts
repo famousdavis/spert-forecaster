@@ -268,7 +268,8 @@ function emitProjectSave(projectId: string, isCloudUpdate: boolean): void {
 // ⚠️ BRIEF 39: IT ALSO VETOES `replace`, AND READS THE ROLE. `availableActions`
 // now takes the user's access to the EXISTING project: a viewer is offered
 // neither `update` nor `replace` (both write that project), and only an owner
-// a name-conflict `replace` (it deletes the original). The preview, the
+// a name-conflict `replace` (A-01 R1: it overwrites the original in place, on
+// a name match alone). The preview, the
 // defaults and this write-time veto all compose the same predicate, so a
 // crafted decision cannot get past a role the radiogroup would never offer.
 function anyDecisionNowRefused(

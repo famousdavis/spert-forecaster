@@ -151,7 +151,7 @@ describe('an import names its whole cloud footprint, and nothing else (known-bad
   it.each([
     ['viewer', 'p', 'replace'], // known-bad: the role filter in the preview only, not the write-time veto
     ['not-in-cloud', 'p', 'replace'],
-    ['editor', 'win', 'replace'], // a name-conflict replace deletes the original: owner only
+    ['editor', 'win', 'replace'], // a name-conflict replace overwrites the original in place: owner only (A-01 R1)
   ] as const)('a crafted %s %s → %s is refused at write time, reason access-changed: no change, no event', (seed, id, action) => {
     seedStore(seed)
     const name = id === 'p' ? 'From file' : 'P'

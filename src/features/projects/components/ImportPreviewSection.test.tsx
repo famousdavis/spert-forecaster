@@ -480,7 +480,7 @@ describe('ImportPreviewSection — the update option', () => {
       const reason = text(document.getElementById(describedBy()[0]))
       expect(reason).toBe(REASON_NO_REPLACE)
       expect(reason).not.toMatch(/choose Replace/)
-      expect(text(document.getElementById(describedBy()[1]))).toBe('Replace isn\'t offered: it would delete "Existing", and only its owner can delete it.')
+      expect(text(document.getElementById(describedBy()[1]))).toBe('Replace isn\'t offered: only the owner of "Existing" can replace it with a different project that has the same name.')
     })
 
     it.each([
@@ -576,16 +576,17 @@ describe('Brief 39 — role notes and Replace all', () => {
     expect(screen.getByText(note)).toBeTruthy()
   })
 
-  it('an editor\'s name conflict offers no Replace, and says why (known-bad: name-conflict replace offered to editors)', () => {
+  it('an editor\'s name conflict offers no Replace, and says why in the owner-approved words (A-01 R1; known-bad: name-conflict replace offered to editors, or the v0.54.9 "it would delete" note)', () => {
     renderSection({ imported: projectExport([nameIncoming]), conflicts: [nameConflict], decisions: new Map([['n1', 'copy']]), accessOf: () => 'editor' })
     expect(radios()).toEqual(['Keep existing, ignore imported', 'Add as a copy'])
-    expect(screen.getByText('Replace isn\'t offered: it would delete "Shared", and only its owner can delete it.')).toBeTruthy()
+    expect(screen.getByText('Replace isn\'t offered: only the owner of "Shared" can replace it with a different project that has the same name.')).toBeTruthy()
+    expect(screen.queryByText(/would delete/)).toBeNull()
   })
 
   it('an owner\'s name conflict still offers Replace, with no note (control)', () => {
     renderSection({ imported: projectExport([nameIncoming]), conflicts: [nameConflict], decisions: new Map([['n1', 'copy']]), accessOf: () => 'owner' })
     expect(radios()).toContain('Replace existing with imported')
-    expect(screen.queryByText(/only its owner can delete it/)).toBeNull()
+    expect(screen.queryByText(/only the owner of/)).toBeNull()
   })
 
   it('Replace all is disabled with T8 as visible text, which the button references (known-bads: the gate dropped; UI-T8-HOVER — the visible text removed)', () => {
