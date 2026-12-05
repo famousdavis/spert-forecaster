@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.54.11 - 2026-12-05
+
+You can now leave a project someone shared with you. Before, a shared project stayed in your list until its owner removed you, and you had no way to take it off yourself.
+
+### Added
+- **You can now leave a project someone shared with you.** In cloud mode, the tile of a project you edit or view for someone else has a Leave project button, in the row of buttons that appears when you point at the tile or move to it with the keyboard. It asks first: "Leave this project?", with "You will no longer see “‹project›” or be able to open it. Its owner can add you back at any time, without asking you." Choose Leave project to go ahead, or Cancel to keep it. When you leave, the project disappears from your list, its sprint history and forecast entries leave this browser, and if Sprint History or Forecast was showing it, they move to your first project. A message confirms it: You left “‹project›”. The owner's project is not changed or deleted; only your name comes off its member list, and the owner sees that the next time they open its sharing panel. Leave is never offered on a project you own, in local mode, or before your projects have loaded from the cloud. Your tile colour and archive setting for the project stay in your settings, as they do when an owner removes you.
+- **A change you made just before leaving is saved first.** If you edited the project a moment before choosing Leave project, that edit is sent to the cloud before you leave, while you are still a member, so it is not lost if the Leave does not go through. Once you have left, nothing more is written to the project from this browser.
+- **If you cannot leave, you are told why, and nothing changes.** The message reads You couldn’t leave “‹project›”: ‹reason›. Nothing was changed. The reason is one of: you are no longer a member of it; you are its owner; the server refused it; the server could not be reached; or something went wrong. The project stays in your list exactly where it was.
+
+### Notes
+- **Why now.** The SPERT® Suite's cloud security rules now let a member who is not the owner remove their own entry from a project, and nothing else, so that nobody can be kept on a project against their wishes. This is Forecaster's button for that rule. SPERT® Scheduler has had one since v0.79.17.
+- No dependency, server or legal-document change.
+
+### Internal
+- **`leaveProject`** (`firestore-sharing.ts`): a transaction that reads the project fresh, refuses when the user is its `owner` field or not a key of `members`, and then updates exactly `{members.<uid>: deleteField()}`. Its result is a reason from `LEAVE_REASON_TEXT`, never a throw.
+- **`leaveSharedProject`** (`features/projects/lib/leave-project.ts`): flush-first. `flushProjectSave` (driver) sends and settles the project's pending debounced save, then the Leave; after a success the project's pending saves are cancelled and **`removeProjectLocally`** (project store) drops it from this browser with no cloud delete, no sync-bus event and no `_changeLog` entry. It also drops its role entry, clears its forecast results and moves the selection off it, and it is idempotent, because a cloud view may drop the project first. No create timer can be pending for a member's project, because every document in a cloud view gets its `docMetaRef` entry.
+- **The gate** is `canLeaveProject` on the role `roleFromDoc` derives from the `owner` field, together with cloud mode, a signed-in user and a loaded cloud view (`useProjectLeave`). It never reads `getProjectMembers`. `LeaveIconButton`, `LeaveProjectDialog` and a `leave` tile-focus target are new.
+- **Tests.** 35 new, in five files: the write's exact shape and its refusals, the gate (editor and viewer offered; owner by the `owner` field, local mode, signed out, before the first load and not-in-cloud not offered), flush-first (a refused Leave loses no edit; after a successful one nothing is sent), the removal with no cloud delete in either order against a cloud view, and the refusal's words with nothing changed. All but three fail on v0.54.10; those three are the two statements that a member's project is never on the create path and the not-offered gate case, which hold there too. Tests: 3,619 in 208 files, up from 3,584 in 203.
+
 ## v0.54.10 - 2026-12-05
 
 Replacing a project from a file now keeps it in place: its link, its place in your list and its sharing stay as they were. Before, a Replace of a project with the same name but a different internal ID swapped in a new project and deleted the old one.

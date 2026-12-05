@@ -111,6 +111,10 @@ export interface ProjectState {
   addProject: (project: Omit<Project, 'id' | 'createdAt' | 'updatedAt'>) => void
   updateProject: (id: string, updates: Partial<Omit<Project, 'id' | 'createdAt'>>) => boolean
   deleteProject: (id: string) => boolean
+  // Leave project (A-01): drop a project from THIS browser only, after its Leave succeeded. No
+  // cloud delete (the rules refuse it to anyone but the owner), no _changeLog entry, no access
+  // check. Idempotent: a cloud view may have dropped the project already.
+  removeProjectLocally: (id: string) => void
   cloneProject: (sourceId: string) => string | null
   reorderProjects: (projectIds: string[]) => void
   setViewingProjectId: (id: string | null) => void
@@ -459,6 +463,27 @@ export const useProjectStore = create<ProjectState>()(
           syncBus.emit({ type: 'project:delete', projectId: id })
         }
         return true
+      },
+
+      removeProjectLocally: (id) => {
+        // deleteProject's set(), less its access check, its _changeLog entry and its cloud
+        // delete; plus the project's role entry. Every part is a no-op when the project has
+        // already gone, and the selection still moves off it.
+        set((state) => {
+          const { [id]: _forecastInputs, ...forecastInputs } = state.forecastInputs
+          const { [id]: _burnUpConfig, ...burnUpConfigs } = state.burnUpConfigs
+          const { [id]: _role, ...projectRoles } = state.projectRoles
+          const projects = state.projects.filter((p) => p.id !== id)
+          return {
+            projects,
+            sprints: state.sprints.filter((s) => s.projectId !== id),
+            forecastInputs,
+            burnUpConfigs,
+            projectRoles,
+            viewingProjectId: state.viewingProjectId === id ? (projects[0]?.id ?? null) : state.viewingProjectId,
+          }
+        })
+        useForecastResultsStore.getState().clearForProject(id)
       },
 
       reorderProjects: (projectIds) => {

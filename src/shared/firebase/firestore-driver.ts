@@ -118,7 +118,9 @@ void _SETTINGS_WRITE_KEYS_GUARD
 export const SAVE_DEBOUNCE_MS = 200
 
 const pendingSaveTimers = new Map<string, ReturnType<typeof setTimeout>>()
-const pendingSaveFns = new Map<string, () => Promise<void>>()
+// Each pending save's write and its caller's error report (flushProjectSave reports a failure as
+// the timer would have).
+const pendingSaveFns = new Map<string, { saveFn: () => Promise<void>; onError?: (err: unknown) => void }>()
 /** v0.50.0: the tile colour and archive (project id, field) pairs changed since the last prefs write (saveProjectPrefs). */
 const pendingPrefChanges = new Map<string, { projectId: string; field: ProjectPrefField }>()
 // Writes handed to the SDK and not yet settled, per key. A COUNT, not a flag: a
@@ -165,21 +167,47 @@ function debouncedSave(
   const existingTimer = pendingSaveTimers.get(key)
   if (existingTimer) clearTimeout(existingTimer)
 
-  pendingSaveFns.set(key, saveFn)
+  pendingSaveFns.set(key, { saveFn, onError })
   pendingSaveTimers.set(
     key,
     setTimeout(async () => {
       pendingSaveTimers.delete(key)
       pendingSaveFns.delete(key)
-      try {
-        await runSave(key, saveFn)
-      } catch (err) {
-        console.error(`Firestore save failed for ${key}:`, err)
-        if (onError) onError(err)
-        else toast.error(SAVE_FAILED_TEXT)
-      }
+      await sendReportingFailure(key, saveFn, onError)
     }, delayMs)
   )
+}
+
+/** Send a save; a failure is logged and reported (the caller's report, else the generic text), never thrown. */
+async function sendReportingFailure(
+  key: string,
+  saveFn: () => Promise<void>,
+  onError?: (err: unknown) => void,
+): Promise<void> {
+  try {
+    await runSave(key, saveFn)
+  } catch (err) {
+    console.error(`Firestore save failed for ${key}:`, err)
+    if (onError) onError(err)
+    else toast.error(SAVE_FAILED_TEXT)
+  }
+}
+
+/**
+ * Send this project's pending debounced save NOW and wait for it to settle (A-01, Leave:
+ * flush-first). Leave project calls it before its own write, so an edit still in its timer is
+ * written while the user is a member: after a Leave that succeeds nothing is left to send, and
+ * after one that is refused nothing was lost. A failure is reported exactly as the timer would
+ * have reported it, and never thrown. Does nothing when no save of the project is pending.
+ */
+export async function flushProjectSave(projectId: string): Promise<void> {
+  const key = `project:${projectId}`
+  const timer = pendingSaveTimers.get(key)
+  const pending = pendingSaveFns.get(key)
+  if (timer) clearTimeout(timer)
+  pendingSaveTimers.delete(key)
+  pendingSaveFns.delete(key)
+  if (pending) await sendReportingFailure(key, pending.saveFn, pending.onError)
 }
 
 /** Cancel all pending debounced writes without executing them. */
@@ -216,7 +244,7 @@ export function flushPendingSaves(): void {
     clearTimeout(timer)
     pendingSaveTimers.delete(key)
   }
-  for (const [key, saveFn] of pendingSaveFns) {
+  for (const [key, { saveFn }] of pendingSaveFns) {
     pendingSaveFns.delete(key)
     runSave(key, saveFn).catch((err) => console.error(`Flush save failed for ${key}:`, err))
   }

@@ -10,7 +10,7 @@
 // name holding `"` (inside the focus effect, under the Projects tab's error boundary) and find
 // nothing for one holding `\`.
 
-export type TileControl = 'open' | 'edit' | 'delete'
+export type TileControl = 'open' | 'edit' | 'delete' | 'leave'
 
 /**
  * The open button's two names (v0.50.0): "View history for X…" and, on an archived tile,
@@ -18,7 +18,7 @@ export type TileControl = 'open' | 'edit' | 'delete'
  * comes first in the tile, so it is found before an Unarchive button whatever the project's name.
  */
 const OPEN_PREFIXES = ['View history for ', 'Unarchive and view history for ']
-const PREFIX: Record<Exclude<TileControl, 'open'>, string> = { edit: 'Edit ', delete: 'Delete ' }
+const PREFIX: Record<Exclude<TileControl, 'open'>, string> = { edit: 'Edit ', delete: 'Delete ', leave: 'Leave project ' }
 
 const labelOf = (el: Element) => el.getAttribute('aria-label') ?? ''
 
