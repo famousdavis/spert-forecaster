@@ -18,7 +18,7 @@ export type TileControl = 'open' | 'edit' | 'delete' | 'leave'
  * comes first in the tile, so it is found before an Unarchive button whatever the project's name.
  */
 const OPEN_PREFIXES = ['View history for ', 'Unarchive and view history for ']
-const PREFIX: Record<Exclude<TileControl, 'open'>, string> = { edit: 'Edit ', delete: 'Delete ', leave: 'Leave project ' }
+const PREFIX: Record<Exclude<TileControl, 'open'>, string> = { edit: 'Edit ', delete: 'Delete ', leave: 'Leave ' }
 
 const labelOf = (el: Element) => el.getAttribute('aria-label') ?? ''
 

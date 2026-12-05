@@ -8,6 +8,9 @@
  * load, or for a project no cloud view holds. The confirmation's words, then the tile leaves; a
  * refusal keeps it and is shown.
  *
+ * v0.54.12: Leave is in Delete's slot, at the end of the name row and always shown, INSTEAD of
+ * Delete: a tile shows one or the other. Its label is Delete's pattern with Leave's verb.
+ *
  * Mounted through the REAL useImportState, as AppShell does (ProjectsTab.access.test.tsx).
  */
 import { describe, it, expect, afterEach, vi } from 'vitest'
@@ -21,7 +24,7 @@ vi.mock('@/shared/firebase/firestore-sharing', async () => {
   return { ...actual, leaveProject: (...args: unknown[]) => leaveMock.fn(...args) }
 })
 
-import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, act, within } from '@testing-library/react'
 import { toast } from 'sonner'
 import { ProjectsTab } from './ProjectsTab'
 import { useImportState } from '../hooks/useImportState'
@@ -44,7 +47,13 @@ function renderTab(opts: { loaded?: boolean; mode?: 'cloud' | 'local' } = {}) {
   }
   return render(<Harness />)
 }
-const leaveButtons = () => screen.queryAllByRole('button', { name: /^Leave project / }).map((b) => b.getAttribute('aria-label'))
+const leaveButtons = () => screen.queryAllByRole('button', { name: /^Leave / }).map((b) => b.getAttribute('aria-label'))
+const tileOf = (name: string) => screen.getByRole('button', { name: new RegExp(`^View history for ${name}`) }).closest('[data-tile="true"]') as HTMLElement
+/** The tile's name row (the grip, the name, its badges, then Delete's slot) and its control labels. */
+const nameRow = (name: string) => tileOf(name).firstElementChild as HTMLElement
+const labelsIn = (el: Element) => Array.from(el.querySelectorAll('button')).map((b) => b.getAttribute('aria-label'))
+/** What sits in Delete's slot, the name row's last element: the labels of its buttons. */
+const slotOf = (name: string) => labelsIn(nameRow(name).lastElementChild as HTMLElement)
 
 afterEach(() => {
   cleanup()
@@ -59,8 +68,8 @@ afterEach(() => {
 describe('the gate', () => {
   it('offered to an editor and a viewer; not the owner, not-in-cloud, nor a project being created', () => {
     renderTab()
-    expect(leaveButtons()).toEqual(['Leave project Edit', 'Leave project View'])
-    expect(screen.getByRole('button', { name: 'Leave project Edit' }).getAttribute('title')).toBe('Leave project')
+    expect(leaveButtons()).toEqual(['Leave Edit', 'Leave View'])
+    expect(screen.getByRole('button', { name: 'Leave Edit' }).getAttribute('title')).toBe('Leave project')
   })
 
   it('never in local mode, signed out, or before the first cloud load', () => {
@@ -88,10 +97,59 @@ describe('the gate', () => {
   })
 })
 
+describe('the slot (v0.54.12): Leave is where Delete is, instead of it', () => {
+  it('a member tile: Leave at the end of the name row, always shown, not in the revealed row; no Delete at all (known-bads: Leave in the hover row; Delete kept beside it)', () => {
+    renderTab()
+    for (const name of ['Edit', 'View']) {
+      expect(slotOf(name)).toEqual([`Leave ${name}`])
+      expect(labelsIn(tileOf(name)).filter((l) => /^(Leave|Delete) /.test(l ?? ''))).toEqual([`Leave ${name}`])
+      // The slot carries no hover-only class: it is shown at rest.
+      const slot = nameRow(name).lastElementChild as HTMLElement
+      expect(slot.className).not.toMatch(/opacity-0/)
+    }
+  })
+
+  it('every other tile keeps Delete in the slot and has no Leave: the owner, not in cloud, being created, local mode, signed out (known-bad: Leave shown to the owner)', () => {
+    renderTab()
+    expect(['Own', 'Edit', 'View', 'Gone', 'New'].map(slotOf)).toEqual([
+      ['Delete Own'], ['Leave Edit'], ['Leave View'], ['Delete Gone'], ['Delete New'],
+    ])
+    cleanup()
+    renderTab({ mode: 'local' })
+    expect(['Own', 'Edit', 'View', 'Gone', 'New'].map(slotOf)).toEqual([
+      ['Delete Own'], ['Delete Edit'], ['Delete View'], ['Delete Gone'], ['Delete New'],
+    ])
+    expect(leaveButtons()).toEqual([])
+    cleanup()
+    mockUser.current = null
+    renderTab()
+    expect(slotOf('Edit')).toEqual(['Delete Edit'])
+    expect(leaveButtons()).toEqual([])
+  })
+
+  it('the glyph: the suite\'s door and arrow, the three elements exactly, at Delete\'s size', () => {
+    renderTab()
+    const svg = screen.getByRole('button', { name: 'Leave Edit' }).querySelector('svg')!
+    const trash = screen.getByRole('button', { name: 'Delete Own' }).querySelector('svg')!
+    const attrs = (el: Element, names: string[]) => names.map((n) => el.getAttribute(n))
+    expect(attrs(svg, ['viewBox', 'fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'aria-hidden'])).toEqual(
+      ['0 0 24 24', 'none', 'currentColor', '2.25', 'round', 'round', 'true'],
+    )
+    expect(attrs(svg, ['width', 'height'])).toEqual(attrs(trash, ['width', 'height']))
+    expect(Array.from(svg.children).map((c) => [c.tagName.toLowerCase(), ...c.getAttributeNames().sort().map((n) => `${n}=${c.getAttribute(n)}`)])).toEqual([
+      ['path', 'd=M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'],
+      ['polyline', 'points=16 17 21 12 16 7'],
+      ['line', 'x1=21', 'x2=9', 'y1=12', 'y2=12'],
+    ])
+    // Grey at rest, red on hover and focus: Delete's own classes.
+    expect(screen.getByRole('button', { name: 'Leave Edit' }).className).toBe(screen.getByRole('button', { name: 'Delete Own' }).className)
+  })
+})
+
 describe('the confirmation and after it', () => {
   it('the suite\'s words; Cancel leaves everything, and focus goes back to Leave', () => {
     renderTab()
-    fireEvent.click(screen.getByRole('button', { name: 'Leave project Edit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Leave Edit' }))
     const dialog = screen.getByRole('alertdialog')
     expect(dialog.textContent).toContain('Leave this project?')
     expect(dialog.textContent).toContain('You will no longer see “Edit” or be able to open it. Its owner can add you back at any time, without asking you.')
@@ -99,13 +157,14 @@ describe('the confirmation and after it', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(leaveMock.fn).not.toHaveBeenCalled()
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Leave project Edit')
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Leave Edit')
   })
 
   it('Leave project: the write for this user and project, then the tile leaves and the view moves off it', async () => {
     leaveMock.fn.mockResolvedValue({ success: true })
     renderTab()
-    fireEvent.click(screen.getByRole('button', { name: 'Leave project Edit' }))
+    // Reached from Delete's slot: the button in the name row is the one that starts the flow.
+    fireEvent.click(within(nameRow('Edit')).getByRole('button', { name: 'Leave Edit' }))
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Leave project' }))
     })
@@ -119,13 +178,13 @@ describe('the confirmation and after it', () => {
   it('a refusal keeps the tile, is shown, and focus goes back to Leave', async () => {
     leaveMock.fn.mockResolvedValue({ success: false, reason: 'permission-denied' })
     renderTab()
-    fireEvent.click(screen.getByRole('button', { name: 'Leave project View' }))
+    fireEvent.click(within(nameRow('View')).getByRole('button', { name: 'Leave View' }))
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Leave project' }))
     })
     expect(screen.getByRole('button', { name: /^View history for View/ })).toBeTruthy()
     expect(useProjectStore.getState().projects.map((p) => p.id)).toEqual(['o', 'e', 'v', 'n', 'u'])
     expect(toast.error).toHaveBeenCalledWith('You couldn’t leave “View”: the server refused it. Nothing was changed.')
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Leave project View')
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Leave View')
   })
 })

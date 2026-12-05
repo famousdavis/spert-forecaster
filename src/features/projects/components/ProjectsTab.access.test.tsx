@@ -92,14 +92,28 @@ describe('the Projects list (T4/T4b, T3)', () => {
       ])
   })
 
-  it('Delete is offered to the owner only, and disabled with its reason otherwise (known-bads: Delete offered to an editor; no reason; reason not described)', () => {
+  // v0.54.12: an editor's and a viewer's tile shows Leave in Delete's slot instead of a disabled
+  // Delete (ProjectsTab.leave.test.tsx pins the slot).
+  it('Delete is offered to the owner only, and disabled with its reason otherwise; a member has Leave instead (known-bads: Delete offered to an editor; Delete kept beside Leave; no reason; reason not described)', () => {
     renderTab(FIVE, FIVE_ROLES)
-    expect(FIVE.map((p) => lock(button(`Delete ${p.name}`)))).toEqual([
+    const deleteOrLeave = (name: string) => screen.queryByRole('button', { name: `Delete ${name}` }) ? lock(button(`Delete ${name}`)) : screen.queryByRole('button', { name: `Leave ${name}` }) ? 'Leave' : 'neither'
+    expect(FIVE.map((p) => deleteOrLeave(p.name))).toEqual([
       [false, 'Delete project', null],
-      [true, OWNER_ONLY_DELETE_REASON, OWNER_ONLY_DELETE_REASON],
-      [true, OWNER_ONLY_DELETE_REASON, OWNER_ONLY_DELETE_REASON],
+      'Leave',
+      'Leave',
       [true, NOT_IN_CLOUD_REASON, NOT_IN_CLOUD_REASON],
       [false, 'Delete project', null], // being created here: no role entry yet
+    ])
+  })
+
+  // The fallback: an editor or a viewer with no signed-in user, while the store still marks a cloud
+  // load done. useCloudSync's cleanup clears both, so in the app this lasts a frame at most.
+  it('signed out with a loaded cloud view: a member\'s Delete is disabled with the owner-only reason (known-bad: Delete offered)', () => {
+    mockUser.current = null
+    renderTab(FIVE, FIVE_ROLES)
+    expect(['Edit', 'View'].map((n) => lock(button(`Delete ${n}`)))).toEqual([
+      [true, OWNER_ONLY_DELETE_REASON, OWNER_ONLY_DELETE_REASON],
+      [true, OWNER_ONLY_DELETE_REASON, OWNER_ONLY_DELETE_REASON],
     ])
   })
 

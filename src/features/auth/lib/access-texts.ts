@@ -36,9 +36,13 @@ export const NOT_IN_CLOUD_BANNER =
 export const VIEW_ONLY_REASON = 'View only — this project is shared with you as a viewer.'
 export const NOT_IN_CLOUD_REASON = "View only — this project isn't in your cloud account."
 
-/** Why Delete project is disabled for an editor or a viewer (T3). */
-export const OWNER_ONLY_DELETE_REASON =
-  "Only the project's owner can delete it. To remove it from your list, ask the owner to stop sharing it with you."
+/**
+ * Why Delete project is disabled for an editor or a viewer (T3). Since v0.54.12 a member's tile
+ * shows Leave in Delete's place, so this shows only in a transient state: an editor or a viewer
+ * with no signed-in user while the store still marks a cloud load done, which useCloudSync's
+ * cleanup clears. It stays as the fail-closed fallback (V8: disabled with its reason).
+ */
+export const OWNER_ONLY_DELETE_REASON = "Only the project's owner can delete it."
 
 /** The badge beside the project's name in the Projects list (T4, T4b). */
 export const VIEW_ONLY_BADGE = 'View only'
