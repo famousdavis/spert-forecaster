@@ -25,7 +25,6 @@ vi.mock('@/shared/firebase/firestore-driver', () => ({
   saveProjectImmediate: vi.fn(),
   saveProjectUpdateImmediate: vi.fn(),
   readProjectFromServer: vi.fn(),
-  commitReplace: vi.fn(),
   deleteProject: vi.fn(),
   cancelPendingSaves: vi.fn(),
   cancelPendingProjectSaves: vi.fn(),
@@ -46,7 +45,6 @@ import {
   saveProjectImmediate,
   saveProjectUpdateImmediate,
   readProjectFromServer,
-  commitReplace,
   deleteProject,
   subscribeToUserProjects,
   loadSettings,
@@ -57,7 +55,6 @@ import {
 import { syncBus } from '@/shared/firebase/sync-bus'
 import { toast } from 'sonner'
 import { useCloudSync } from './useCloudSync'
-import { replaceReadRefusal, replaceRefusalText } from '@/shared/firebase/firestore-errors'
 
 const TS = '2026-01-01T00:00:00.000Z'
 const user = { uid: 'user-1' } as import('firebase/auth').User
@@ -104,7 +101,6 @@ beforeEach(() => {
   vi.mocked(saveProjectUpdateImmediate).mockResolvedValue(undefined)
   vi.mocked(deleteProject).mockResolvedValue(undefined)
   vi.mocked(readProjectFromServer).mockResolvedValue(null)
-  vi.mocked(commitReplace).mockResolvedValue(undefined)
   vi.mocked(isProjectSaveOutstanding).mockReturnValue(false)
   vi.mocked(subscribeToUserProjects).mockImplementation((_uid, cb) => { snapshot = cb; return () => {} })
   vi.mocked(syncBus.subscribe).mockImplementation((handler) => { bus = handler as (e: SyncEvent) => void; return () => {} })
@@ -186,24 +182,12 @@ describe('snapshots are merged, not replaced (Brief 40)', () => {
     expect(order()).toBe('a,b')
   })
 
-  it('B5 a name-conflict winner takes the members the SERVER holds, though no raise brought them here (f2b dual of F2b-U1; known-bad: the members from docMetaRef)', async () => {
-    // The owner shared p on another device; that raise has not arrived, so this
-    // browser's copy lists no members. The server's copy lists user-2.
-    await mounted(docs(['p', cloudDoc('p')]))
-    vi.mocked(readProjectFromServer).mockResolvedValue(cloudDoc('p', 'p', 1, { 'user-2': 'editor' }))
-    act(() => { useProjectStore.setState({ projects: [project('w', 'p')] }) })
-    act(() => { bus!({ type: 'project:import', replacedIdMap: new Map([['p', 'w']]), savedIds: ['w'], deletedIds: ['p'] }) })
-    await waitFor(() => expect(commitReplace).toHaveBeenCalled())
-    const calls = vi.mocked(commitReplace).mock.calls
-    expect(calls.map(([o, w, d]) => [o, w, d.members])).toEqual([['p', 'w', { 'user-2': 'editor' }]])
-  })
-
   it('F2a-U1 an import of a project in the view never writes its ownership: a member removed elsewhere is not re-admitted (known-bad: a full setDoc of the cached members)', async () => {
     // This browser's last view still lists bob; the owner removed bob on another device
     // (or the admin tool's deletion cascade did), and that raise has not arrived.
     await mounted(docs(['p', cloudDoc('p', 'p', 1, { bob: 'editor' })]))
     act(() => { useProjectStore.setState({ projects: [project('p', 'imported')] }) })
-    act(() => { bus!({ type: 'project:import', replacedIdMap: new Map(), savedIds: ['p'], deletedIds: [] }) })
+    act(() => { bus!({ type: 'project:import', savedIds: ['p'], deletedIds: [] }) })
     expect(vi.mocked(saveProjectImmediate).mock.calls.map(([id]) => id)).toEqual([])
     expect(vi.mocked(saveProjectUpdateImmediate).mock.calls.map(([id, d]) => [id, d.name])).toEqual([['p', 'imported']])
   })
@@ -213,7 +197,7 @@ describe('snapshots are merged, not replaced (Brief 40)', () => {
     // browser still holds the held view.
     await mounted(docs(['p', { ...cloudDoc('p'), owner: '', members: { 'user-1': 'editor' } }]))
     act(() => { useProjectStore.setState({ projects: [project('p', 'imported')] }) })
-    act(() => { bus!({ type: 'project:import', replacedIdMap: new Map(), savedIds: ['p'], deletedIds: [] }) })
+    act(() => { bus!({ type: 'project:import', savedIds: ['p'], deletedIds: [] }) })
     expect(vi.mocked(saveProjectImmediate)).not.toHaveBeenCalled()
     expect(vi.mocked(saveProjectUpdateImmediate).mock.calls.map(([id]) => id)).toEqual(['p'])
   })
@@ -294,28 +278,26 @@ describe('Brief 39 — the role reaches the store; an import writes only its own
     await mounted(docs(['a', cloudDoc('a')], ['gone', cloudDoc('gone')]))
     act(() => { snapshot!(docs(['a', cloudDoc('a')])) }) // 'gone' unshared or deleted elsewhere: it leaves the store, not docMetaRef
     act(() => { useProjectStore.setState({ projects: [...useProjectStore.getState().projects, project('imp')] }) })
-    act(() => { bus!({ type: 'project:import', replacedIdMap: new Map(), savedIds: ['imp'], deletedIds: [] }) })
+    act(() => { bus!({ type: 'project:import', savedIds: ['imp'], deletedIds: [] }) })
     expect([vi.mocked(saveProjectImmediate).mock.calls.map(([id]) => id), vi.mocked(deleteProject).mock.calls.length]).toEqual([['imp'], 0])
   })
 
   it('B39-U6 an import cancels only the writes it supersedes (known-bad: cancelPendingSaves for every project)', async () => {
     await mounted(docs(['a', cloudDoc('a')]))
-    act(() => { bus!({ type: 'project:import', replacedIdMap: new Map(), savedIds: ['imp'], deletedIds: ['old'] }) })
+    act(() => { bus!({ type: 'project:import', savedIds: ['imp'], deletedIds: ['old'] }) })
     expect([vi.mocked(cancelPendingSaves).mock.calls.length, vi.mocked(cancelPendingProjectSaves).mock.calls]).toEqual([0, [[['imp', 'old']]]])
   })
 
-  it('B39-U7 an owner\'s name-conflict replace: the winner keeps the sharing, the original is deleted once', async () => {
+  it('B39-U7 an owner\'s name-conflict replace is written in place: one masked update of the original, its sharing untouched, nothing created or deleted (v0.54.10, A-01 D1; known-bad: a batch creating the winner with the members)', async () => {
     await mounted(docs(['old', cloudDoc('old', 'old', 1, { 'user-2': 'editor' })]))
-    act(() => { useProjectStore.setState({ projects: [project('win', 'old')] }) })
-    vi.mocked(readProjectFromServer).mockResolvedValue(cloudDoc('old', 'old', 1, { 'user-2': 'editor' }))
-    act(() => { bus!({ type: 'project:import', replacedIdMap: new Map([['old', 'win']]), savedIds: ['win'], deletedIds: ['old'] }) })
-    await waitFor(() => expect(commitReplace).toHaveBeenCalled())
-    // v0.54.3 (f2b): the winner's create and the original's delete are one batch, from a server read.
+    act(() => { useProjectStore.setState({ projects: [project('old', 'Old (from the file)')] }) })
+    act(() => { bus!({ type: 'project:import', savedIds: ['old'], deletedIds: [] }) })
     expect([
-      vi.mocked(commitReplace).mock.calls.map(([o, w, d]) => [o, w, d.members]),
-      vi.mocked(deleteProject).mock.calls,
+      vi.mocked(saveProjectUpdateImmediate).mock.calls.map(([id, d]) => [id, d.name]),
       vi.mocked(saveProjectImmediate).mock.calls,
-    ]).toEqual([[['old', 'win', { 'user-2': 'editor' }]], [], []])
+      vi.mocked(deleteProject).mock.calls,
+      vi.mocked(readProjectFromServer).mock.calls,
+    ]).toEqual([[['old', 'Old (from the file)']], [], [], []])
   })
 
   it('B39-U8 a refused import CREATE says it was refused and will leave the list; any other failure keeps its text (known-bads: always the connection text; the update text for a create)', async () => {
@@ -325,7 +307,7 @@ describe('Brief 39 — the role reaches the store; an import writes only its own
       .mockRejectedValueOnce(Object.assign(new Error('no'), { code: 'permission-denied' }))
       .mockRejectedValueOnce(Object.assign(new Error('big'), { code: 'invalid-argument' }))
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    act(() => { bus!({ type: 'project:import', replacedIdMap: new Map(), savedIds: ['x', 'y'], deletedIds: [] }) })
+    act(() => { bus!({ type: 'project:import', savedIds: ['x', 'y'], deletedIds: [] }) })
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
     expect(vi.mocked(toast.error).mock.calls.map(([t]) => t)).toEqual([
       '"X" wasn\'t saved — the cloud refused it, so it will leave your list.',
@@ -438,29 +420,13 @@ describe('Brief 39 v3 — V1, the account change, E2, F4, W3, W4', () => {
     expect([atUnload, vi.mocked(saveProjectImmediate).mock.calls.map(([id]) => id), toasts()]).toEqual([[created], [created], []])
   })
 
-  it('E2-U1 an owner\'s name-conflict winner is protected while its save is in flight: a raise built before the import keeps it in place (known-bad: "new" decided by docMetaRef after the pre-seed)', async () => {
-    await mounted(docs(['o', cloudDoc('o')], ['x', cloudDoc('x')]))
-    // v0.54.3 (f2b): the winner's write waits on a server read of the original.
-    const read = deferred<FirestoreProjectDoc | null>()
-    vi.mocked(readProjectFromServer).mockReturnValue(read.promise)
-    act(() => {
-      useProjectStore.setState({ projects: [project('w', 'o'), project('x')] })
-      bus!({ type: 'project:import', replacedIdMap: new Map([['o', 'w']]), savedIds: ['w'], deletedIds: ['o'] })
-    })
-    act(() => { snapshot!(docs(['x', cloudDoc('x')])) }) // built before the import reached the SDK
-    expect(order()).toBe('w,x')
-    await act(async () => { read.resolve(cloudDoc('o')); await Promise.resolve() })
-    await waitFor(() => expect(commitReplace).toHaveBeenCalled())
-    expect(vi.mocked(commitReplace).mock.calls[0][2].owner).toBe('user-1')
-  })
-
   it('E2-U2 a project an import ADDS is protected while its save is in flight: a raise built before the import keeps it (known-bad: importCreatesInFlight not consulted)', async () => {
     await mounted(docs(['x', cloudDoc('x')]))
     const save = deferred()
     vi.mocked(saveProjectImmediate).mockReturnValue(save.promise)
     act(() => {
       useProjectStore.setState({ projects: [project('x'), project('n')] })
-      bus!({ type: 'project:import', replacedIdMap: new Map(), savedIds: ['n'], deletedIds: [] })
+      bus!({ type: 'project:import', savedIds: ['n'], deletedIds: [] })
     })
     act(() => { snapshot!(docs(['x', cloudDoc('x')])) })
     expect(order()).toBe('x,n')
@@ -472,7 +438,7 @@ describe('Brief 39 v3 — V1, the account change, E2, F4, W3, W4', () => {
     vi.mocked(saveProjectUpdateImmediate).mockReturnValue(save.promise)
     act(() => {
       useProjectStore.setState({ projects: [project('p', 'imported')] })
-      bus!({ type: 'project:import', replacedIdMap: new Map(), savedIds: ['p'], deletedIds: [] })
+      bus!({ type: 'project:import', savedIds: ['p'], deletedIds: [] })
     })
     act(() => { snapshot!(docs(['p', cloudDoc('p', 'old')])) })
     expect(nameOf('p')).toBe('imported')
@@ -483,7 +449,7 @@ describe('Brief 39 v3 — V1, the account change, E2, F4, W3, W4', () => {
     act(() => { snapshot!(docs(['a', cloudDoc('a')])) }) // 'gone' deleted elsewhere: it leaves the view
     act(() => {
       useProjectStore.setState({ projects: [project('a'), project('gone')] })
-      bus!({ type: 'project:import', replacedIdMap: new Map(), savedIds: ['gone'], deletedIds: [] })
+      bus!({ type: 'project:import', savedIds: ['gone'], deletedIds: [] })
     })
     const [, written] = vi.mocked(saveProjectImmediate).mock.calls[0]
     expect([written.owner, written.members]).toEqual(['user-1', {}])
@@ -495,7 +461,7 @@ describe('Brief 39 v3 — V1, the account change, E2, F4, W3, W4', () => {
     const unwritten = useProjectStore.getState().projects.find((p) => p.name === 'unwritten')!.id
     act(() => {
       useProjectStore.setState({ projects: [project('ra')] })
-      bus!({ type: 'project:import', replacedIdMap: new Map(), savedIds: ['ra'], deletedIds: ['a', unwritten, 'held'] })
+      bus!({ type: 'project:import', savedIds: ['ra'], deletedIds: ['a', unwritten, 'held'] })
     })
     await act(async () => { await new Promise((r) => setTimeout(r, 300)) })
     expect(vi.mocked(deleteProject).mock.calls.map(([id]) => id)).toEqual(['a'])
@@ -508,7 +474,7 @@ describe('Brief 39 v3 — V1, the account change, E2, F4, W3, W4', () => {
     expect(roles()).toEqual({ a: 'not-in-cloud' })
     act(() => {
       useProjectStore.setState({ projects: [project('ra')] })
-      bus!({ type: 'project:import', replacedIdMap: new Map(), savedIds: ['ra'], deletedIds: ['a'] })
+      bus!({ type: 'project:import', savedIds: ['ra'], deletedIds: ['a'] })
     })
     await act(async () => { await Promise.resolve() })
     expect(vi.mocked(deleteProject)).not.toHaveBeenCalled()
@@ -584,7 +550,7 @@ describe('Brief 39 v3 — V1, the account change, E2, F4, W3, W4', () => {
     await mounted(docs(['p', cloudDoc('p', 'P')]))
     vi.mocked(saveProjectUpdateImmediate).mockRejectedValueOnce(refused())
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    act(() => { bus!({ type: 'project:import', replacedIdMap: new Map(), savedIds: ['p'], deletedIds: [] }) })
+    act(() => { bus!({ type: 'project:import', savedIds: ['p'], deletedIds: [] }) })
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
     expect(toasts()).toEqual(['"P" wasn\'t saved — the cloud refused it, so your list keeps the version in the cloud.'])
   })
@@ -599,7 +565,7 @@ describe('Brief 39 v3 — V1, the account change, E2, F4, W3, W4', () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 300)) }) // the create is in flight; no view holds it
     act(() => {
       useProjectStore.setState({ projects: [project('a')] })
-      bus!({ type: 'project:import', replacedIdMap: new Map(), savedIds: [], deletedIds: [created] })
+      bus!({ type: 'project:import', savedIds: [], deletedIds: [created] })
     })
     const beforeSettle = vi.mocked(deleteProject).mock.calls.length
     await act(async () => { create.resolve(); await new Promise((r) => setTimeout(r, 0)) })
@@ -613,128 +579,5 @@ describe('Brief 39 v3 — V1, the account change, E2, F4, W3, W4', () => {
     expect(roles()).toEqual({ p: 'viewer' })
     vi.mocked(saveProject).mock.calls[0][2]!(refused())
     expect(toasts()).toEqual(["Your change wasn't saved — the cloud refused it. Your access to this project may have changed."])
-  })
-})
-
-describe('f2b — a name-conflict Replace reads the original from the server (v0.54.3)', () => {
-  const toasts = () => vi.mocked(toast.error).mock.calls.map(([t]) => t)
-  const replaceP = () => { bus!({ type: 'project:import', replacedIdMap: new Map([['p', 'w']]), savedIds: ['w'], deletedIds: ['p'] }) }
-  const settled = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve() })
-  beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}) })
-  afterEach(() => { vi.mocked(console.error).mockRestore() })
-
-  it('F2b-U1 a member removed elsewhere is not re-admitted: the winner carries the server\'s members, and the original is deleted once, in the batch (known-bad: the members from docMetaRef)', async () => {
-    // This browser's last view still lists bob; the server's copy lists carol and not bob.
-    await mounted(docs(['p', cloudDoc('p', 'p', 1, { bob: 'editor' })]))
-    vi.mocked(readProjectFromServer).mockResolvedValue(cloudDoc('p', 'p', 1, { carol: 'viewer' }))
-    act(() => { useProjectStore.setState({ projects: [project('w', 'p')] }) })
-    act(replaceP)
-    await waitFor(() => expect(commitReplace).toHaveBeenCalled())
-    await settled()
-    expect({
-      read: vi.mocked(readProjectFromServer).mock.calls,
-      commits: vi.mocked(commitReplace).mock.calls.map(([o, w, d]) => [o, w, d.owner, d.members]),
-      deletes: vi.mocked(deleteProject).mock.calls,
-      creates: vi.mocked(saveProjectImmediate).mock.calls,
-    }).toEqual({ read: [['p']], commits: [['p', 'w', 'user-1', { carol: 'viewer' }]], deletes: [], creates: [] })
-  })
-
-  it('F2b-U2 offline: nothing is written, the list is the cloud\'s again at once, and the user is told (known-bad: no re-apply after a read refusal)', async () => {
-    await mounted(docs(['p', cloudDoc('p')]))
-    vi.mocked(readProjectFromServer).mockRejectedValue(Object.assign(new Error('offline'), { code: 'unavailable' }))
-    act(() => { useProjectStore.setState({ projects: [project('w', 'p')] }) })
-    act(replaceP)
-    await settled()
-    expect([vi.mocked(commitReplace).mock.calls, order(), toasts()]).toEqual([[], 'p', [replaceRefusalText('offline', 'p')]])
-  })
-
-  it('F2b-U3 the original is gone from the server: nothing is written, and the user is told (known-bad: no exists check)', async () => {
-    await mounted(docs(['p', cloudDoc('p')]))
-    vi.mocked(readProjectFromServer).mockResolvedValue(null)
-    act(() => { useProjectStore.setState({ projects: [project('w', 'p')] }) })
-    act(replaceP)
-    await settled()
-    expect([vi.mocked(commitReplace).mock.calls, order(), toasts()]).toEqual([[], 'p', [replaceRefusalText('gone', 'p')]])
-  })
-
-  it('F2b-U4 the user no longer owns the original: nothing is written, and the user is told (known-bad: no fresh owner check)', async () => {
-    await mounted(docs(['p', cloudDoc('p')]))
-    vi.mocked(readProjectFromServer).mockResolvedValue({ ...cloudDoc('p'), owner: 'other', members: { 'user-1': 'editor' } })
-    act(() => { useProjectStore.setState({ projects: [project('w', 'p')] }) })
-    act(replaceP)
-    await settled()
-    expect([vi.mocked(commitReplace).mock.calls, order(), toasts()]).toEqual([[], 'p', [replaceRefusalText('not-owner', 'p')]])
-  })
-
-  it('F2b-U5 a refused batch: the user is told, and the SDK\'s rollback raise restores the original and drops the winner (known-bad: markers not cleared on settle)', async () => {
-    await mounted(docs(['p', cloudDoc('p')]))
-    vi.mocked(readProjectFromServer).mockResolvedValue(cloudDoc('p'))
-    vi.mocked(commitReplace).mockRejectedValue(Object.assign(new Error('no'), { code: 'permission-denied' }))
-    act(() => { useProjectStore.setState({ projects: [project('w', 'p')] }) })
-    act(replaceP)
-    await settled()
-    act(() => { snapshot!(docs(['p', cloudDoc('p')])) }) // the rollback: neither write happened
-    expect([order(), toasts()]).toEqual(['p', [replaceRefusalText('refused', 'p')]])
-  })
-
-  it('F2b-U6 while the read is pending, a raise built before the import neither appends the original back nor drops the winner (known-bad: no tombstone or create mark until the read returns)', async () => {
-    await mounted(docs(['p', cloudDoc('p')], ['x', cloudDoc('x')]))
-    const read = deferred<FirestoreProjectDoc | null>()
-    vi.mocked(readProjectFromServer).mockReturnValue(read.promise)
-    act(() => { useProjectStore.setState({ projects: [project('w', 'p'), project('x')] }) })
-    act(replaceP)
-    act(() => { snapshot!(docs(['p', cloudDoc('p')], ['x', cloudDoc('x', 'x2')])) })
-    expect([order(), nameOf('x')]).toEqual(['w,x', 'x2'])
-  })
-
-  it('F2b-U7 two Replaces are independent: one commits, one is refused offline and only its original returns (known-bad: one refusal re-applied over both)', async () => {
-    await mounted(docs(['o1', cloudDoc('o1', 'One')], ['o2', cloudDoc('o2', 'Two')]))
-    vi.mocked(readProjectFromServer).mockImplementation(async (id) => {
-      if (id === 'o2') throw Object.assign(new Error('offline'), { code: 'unavailable' })
-      return cloudDoc('o1', 'One')
-    })
-    act(() => { useProjectStore.setState({ projects: [project('w1', 'One'), project('w2', 'Two')] }) })
-    act(() => {
-      bus!({ type: 'project:import', replacedIdMap: new Map([['o1', 'w1'], ['o2', 'w2']]), savedIds: ['w1', 'w2'], deletedIds: ['o1', 'o2'] })
-    })
-    await settled()
-    expect([
-      vi.mocked(commitReplace).mock.calls.map(([o, w]) => [o, w]),
-      order(),
-      toasts(),
-    ]).toEqual([[['o1', 'w1']], 'w1,o2', [replaceRefusalText('offline', 'Two')]])
-  })
-
-  it('F2b-U8 an edit of the winner during the read waits for the Replace: no create without members, then a masked update (known-bad: the Replace not in inFlightCreatePromises)', async () => {
-    await mounted(docs(['p', cloudDoc('p', 'p', 1, { bob: 'editor' })]))
-    const read = deferred<FirestoreProjectDoc | null>()
-    vi.mocked(readProjectFromServer).mockReturnValue(read.promise)
-    act(() => { useProjectStore.setState({ projects: [project('w', 'p')] }) })
-    act(replaceP)
-    act(() => { bus!({ type: 'project:save', projectId: 'w' }) })
-    await act(async () => { await new Promise((r) => setTimeout(r, 300)) })
-    expect(vi.mocked(saveProjectImmediate)).not.toHaveBeenCalled()
-    await act(async () => { read.resolve(cloudDoc('p', 'p', 1, { bob: 'editor' })) })
-    await settled()
-    expect([vi.mocked(commitReplace).mock.calls.length, vi.mocked(saveProject).mock.calls.map(([id]) => id)]).toEqual([1, ['w']])
-  })
-
-  it('T-U1 the Replace texts, as approved (f2b rulings R3), and which read result gives which', () => {
-    expect(['offline', 'gone', 'not-owner', 'refused', 'failed'].map((r) => replaceRefusalText(r as never, 'X'))).toEqual([
-      '"X" wasn\'t replaced — you seem to be offline, so your list keeps the project as it is in the cloud. Import the file again when you\'re back online.',
-      '"X" wasn\'t replaced — the project was deleted elsewhere, so it will leave your list. Import the file again to add it.',
-      '"X" wasn\'t replaced — only the project\'s owner can replace it, and you no longer are. Your list keeps the project as it is in the cloud.',
-      '"X" wasn\'t replaced — the cloud refused it, so your list keeps the project as it is in the cloud.',
-      'Failed to save imported project "X" to the cloud.',
-    ])
-    const err = (code: string) => ({ ok: false as const, err: Object.assign(new Error(code), { code }) })
-    expect([
-      replaceReadRefusal(err('unavailable'), 'u'),
-      replaceReadRefusal(err('permission-denied'), 'u'),
-      replaceReadRefusal(err('internal'), 'u'),
-      replaceReadRefusal({ ok: true, doc: null }, 'u'),
-      replaceReadRefusal({ ok: true, doc: { owner: 'v' } }, 'u'),
-      replaceReadRefusal({ ok: true, doc: { owner: 'u' } }, 'u'),
-    ]).toEqual(['offline', 'not-owner', 'failed', 'gone', 'not-owner', null])
   })
 })

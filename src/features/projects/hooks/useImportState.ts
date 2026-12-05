@@ -234,8 +234,7 @@ export function useImportState() {
         // C28: Banner built from outcome.result.
         const { result } = outcome
         // D35 (v0.50.0): the projects this import wrote, by the store's own rule, and which of them
-        // are archived here now (read after the store moved any entry through a name-conflict
-        // replace, D36). It changes only the message, never what is imported.
+        // are archived here now. It changes only the message, never what is imported.
         const after = useProjectStore.getState().projects
         const { savedIds } = importWriteSet(after, new Set(currentProjects.map((p) => p.id)), result)
         const archivedNotes = archivedImportNotes(savedIds, after, useSettingsStore.getState().projectPrefs)

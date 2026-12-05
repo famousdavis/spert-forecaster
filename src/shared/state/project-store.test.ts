@@ -16,6 +16,7 @@ import {
 import { MAX_STRING_LENGTH } from './import-limits'
 import { DEFAULT_BURN_UP_CONFIG } from '@/shared/types/burn-up'
 import { syncBus } from '@/shared/firebase/sync-bus'
+import { useSettingsStore } from './settings-store'
 import type { ChangeLogEntry } from './storage'
 import type { MilestoneBacklogBasis, ParsedImportData } from './import-utils'
 import type { Project, Sprint } from '@/shared/types'
@@ -1411,14 +1412,15 @@ describe('applySmartImport', () => {
   })
 
   describe('viewingProjectId reconciliation (C7 / C30)', () => {
-    it('remaps viewingProjectId for name-conflict replace atomically', () => {
-      // Subscribe to every Zustand state transition to verify the atomicity
-      // invariant: no transition has state.projects ≠ prevState.projects while
-      // state.viewingProjectId points to an ID absent from state.projects.
+    it('R-2 (A-01 D1, local mode) a name-conflict Replace keeps the id: the project, its re-keyed sprints, the viewed project, forecast inputs and tile colour all stay under it (known-bad: the winner takes the file id)', () => {
+      // Every transition must keep viewingProjectId pointing at a project that exists.
       useProjectStore.setState({
         projects: [makeProject({ id: 'old-id', name: 'Shared' })],
+        sprints: [makeSprint({ id: 's-old', projectId: 'old-id', sprintNumber: 1 })],
         viewingProjectId: 'old-id',
+        forecastInputs: { 'old-id': { remainingBacklog: '99', velocityMean: '5', velocityStdDev: '1' } },
       })
+      useSettingsStore.setState({ projectPrefs: { 'old-id': { color: 'teal' } } })
       const inc = makeProject({ id: 'new-id', name: 'shared' })
       const conflicts = [{ type: 'name' as const, incomingProject: inc, existingProject: makeProject({ id: 'old-id', name: 'Shared' }) }]
 
@@ -1433,15 +1435,20 @@ describe('applySmartImport', () => {
       })
 
       useProjectStore.getState().applySmartImport({
-        incoming: projectExportIn([inc]),
+        incoming: projectExportIn([inc], [makeSprint({ id: 's-new', projectId: 'new-id', sprintNumber: 1 })]),
         decisions: new Map([['new-id', 'replace']]),
         freshConflicts: conflicts,
         source: 'spert-forecaster-project-export',
       })
       unsubscribe()
 
+      const state = useProjectStore.getState()
       expect(violations).toEqual([])
-      expect(useProjectStore.getState().viewingProjectId).toBe('new-id')
+      expect(state.projects.map((p) => [p.id, p.name])).toEqual([['old-id', 'shared']])
+      expect(state.sprints.map((sp) => [sp.id, sp.projectId])).toEqual([['s-new', 'old-id']])
+      expect(state.viewingProjectId).toBe('old-id')
+      expect(Object.keys(state.forecastInputs)).toEqual(['old-id'])
+      expect(useSettingsStore.getState().projectPrefs).toEqual({ 'old-id': { color: 'teal' } })
     })
 
     it('leaves viewingProjectId unchanged for ID-conflict replace', () => {
@@ -1460,7 +1467,7 @@ describe('applySmartImport', () => {
       expect(useProjectStore.getState().viewingProjectId).toBe('shared')
     })
 
-    it('leaves viewingProjectId unchanged when not in replacedIdMap', () => {
+    it('leaves viewingProjectId unchanged when another project is replaced', () => {
       useProjectStore.setState({
         projects: [makeProject({ id: 'a' }), makeProject({ id: 'b', name: 'Shared' })],
         viewingProjectId: 'a',
@@ -1478,48 +1485,6 @@ describe('applySmartImport', () => {
   })
 
   describe('forecastInputs handling', () => {
-    it('renames forecastInputs[existingId] to forecastInputs[winner.id] for name-conflict replace', () => {
-      useProjectStore.setState({
-        projects: [makeProject({ id: 'old', name: 'Shared' })],
-        forecastInputs: { old: { remainingBacklog: '99', velocityMean: '5', velocityStdDev: '1' } },
-      })
-      const inc = makeProject({ id: 'new', name: 'shared' })
-      const conflicts = [{ type: 'name' as const, incomingProject: inc, existingProject: makeProject({ id: 'old', name: 'Shared' }) }]
-      useProjectStore.getState().applySmartImport({
-        incoming: projectExportIn([inc]),
-        decisions: new Map([['new', 'replace']]),
-        freshConflicts: conflicts,
-        source: 'spert-forecaster-project-export',
-      })
-      const fi = useProjectStore.getState().forecastInputs
-      expect(fi.old).toBeUndefined()
-      expect(fi.new?.remainingBacklog).toBe('99')
-    })
-
-    it('rename target is clean before rename (N-C-1 ordering regression guard)', () => {
-      // A zombie at winner.id ('new') would corrupt the rename target.
-      useProjectStore.setState({
-        projects: [makeProject({ id: 'old', name: 'Shared' })],
-        forecastInputs: {
-          old: { remainingBacklog: 'correct', velocityMean: '5', velocityStdDev: '1' },
-          new: { remainingBacklog: 'ZOMBIE', velocityMean: '0', velocityStdDev: '0' },
-        },
-      })
-      const inc = makeProject({ id: 'new', name: 'shared' })
-      const conflicts = [{ type: 'name' as const, incomingProject: inc, existingProject: makeProject({ id: 'old', name: 'Shared' }) }]
-      useProjectStore.getState().applySmartImport({
-        incoming: projectExportIn([inc]),
-        decisions: new Map([['new', 'replace']]),
-        freshConflicts: conflicts,
-        source: 'spert-forecaster-project-export',
-      })
-      const fi = useProjectStore.getState().forecastInputs
-      // Wait — 'new' was a genuinely-new winner ID in mergedProjects (not in
-      // pre-import existingIds set). N-C-1 clears it. Then rename moves 'old'
-      // into 'new'. So fi.new === 'correct', not 'ZOMBIE'.
-      expect(fi.new?.remainingBacklog).toBe('correct')
-    })
-
     it('preserves forecastInputs for ID-conflict replace (same key)', () => {
       useProjectStore.setState({
         projects: [makeProject({ id: 'shared' })],
@@ -1536,7 +1501,7 @@ describe('applySmartImport', () => {
       expect(useProjectStore.getState().forecastInputs.shared?.remainingBacklog).toBe('42')
     })
 
-    it('leaves forecastInputs untouched when replacedIdMap is empty', () => {
+    it('leaves forecastInputs untouched when nothing is replaced', () => {
       useProjectStore.setState({
         projects: [makeProject({ id: 'untouched' })],
         forecastInputs: { untouched: { remainingBacklog: '7', velocityMean: '1', velocityStdDev: '0' } },
@@ -1608,7 +1573,7 @@ describe('applySmartImport', () => {
       expect(useProjectStore.getState().burnUpConfigs.a).toEqual(DEFAULT_BURN_UP_CONFIG)
     })
 
-    it('clears burnUpConfigs for name-conflict replaced existing ID (not winner.id)', () => {
+    it('clears burnUpConfigs for a name-conflict replace, under the id it keeps', () => {
       useProjectStore.setState({
         projects: [makeProject({ id: 'old', name: 'X' })],
         burnUpConfigs: { old: DEFAULT_BURN_UP_CONFIG },
@@ -1636,7 +1601,7 @@ describe('applySmartImport', () => {
       expect(useProjectStore.getState()._changeLog.at(-1)?.source).toBe('spert-story-map')
     })
 
-    it('viewingProjectId preserved when no replacedIdMap entries', () => {
+    it('viewingProjectId preserved when nothing is replaced', () => {
       useProjectStore.setState({
         projects: [makeProject({ id: 'keep' })],
         viewingProjectId: 'keep',

@@ -168,16 +168,11 @@ export type SyncEvent =
   | { type: 'project:delete'; projectId: string }
   | {
       type: 'project:import'
-      // existingId → winner.id for name-conflict replaces only.
-      // Empty Map for replace-all and zero-name-conflict imports.
-      // Used by useCloudSync to keep the sharing on an owner's name-conflict
-      // replace (pitfall #7): the winner takes owner/members from a server read
-      // of the original, never from docMetaRef (v0.54.3, f2b).
-      replacedIdMap: Map<string, string>
       // Brief 39 — the import's whole cloud footprint, and nothing else:
       // the projects it added, copied, replaced or updated (saved), and the
-      // projects it removed (deleted): a name-conflict replace's original, or,
-      // for Replace all, every project the file lacks.
+      // projects it removed (deleted): for Replace all, every project the file
+      // lacks. A merge import deletes nothing: since v0.54.10 a replace keeps
+      // the existing id, so its sharing stays without being written (A-01 D1).
       savedIds: string[]
       deletedIds: string[]
     }

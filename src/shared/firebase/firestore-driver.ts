@@ -22,7 +22,6 @@ import {
   onSnapshot,
   query,
   where,
-  writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore'
 import { toast } from 'sonner'
@@ -392,7 +391,7 @@ export async function saveProjectImmediate(projectId: string, data: FirestorePro
 
 /**
  * Read a project document from the SERVER, never this browser's cache (v0.54.3,
- * f2b). `null` when the document does not exist. Rejects when the server cannot
+ * f2b; since v0.54.10 only the migration's placeProject reads it). `null` when the document does not exist. Rejects when the server cannot
  * be reached (`unavailable`) or the rules refuse the read (`permission-denied`).
  *
  * ⚠️ Not getDoc: with the memory cache, getDoc answers from the cache when the
@@ -403,27 +402,6 @@ export async function readProjectFromServer(projectId: string): Promise<Firestor
   if (!db) return null
   const snap = await getDocFromServer(doc(db, COLLECTIONS.projects, projectId))
   return snap.exists() ? (snap.data() as FirestoreProjectDoc) : null
-}
-
-/**
- * A name-conflict Replace in one atomic write (v0.54.3, f2b): create the winner
- * as a full document, carrying the owner and members of a fresh server read of
- * the original, and delete the original. One batch, one commit: both writes
- * land or neither does, so a refusal can no longer leave the project deleted
- * with no winner, or both projects in the list.
- *
- * A batch, not a transaction, on purpose: a batch is latency-compensated like
- * setDoc, so every raise after it shows the winner and not the original, and
- * snapshot-merge's rules need no new state. A transaction commits straight to
- * the server and the listener sees its writes only later. The cost is one round
- * trip between the caller's read and this commit (an accepted residual).
- */
-export async function commitReplace(originalId: string, winnerId: string, winnerDoc: FirestoreProjectDoc): Promise<void> {
-  if (!db) return
-  const batch = writeBatch(db)
-  batch.set(doc(db, COLLECTIONS.projects, winnerId), sanitizeForFirestore(winnerDoc))
-  batch.delete(doc(db, COLLECTIONS.projects, originalId))
-  await batch.commit()
 }
 
 /** Delete a project document. */

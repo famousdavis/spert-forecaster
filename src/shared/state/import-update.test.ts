@@ -609,7 +609,9 @@ describe('C16 — precedence by ACTION, with eviction', () => {
       conflicts,
     )
     expect(result.replaced).toBe(1)
-    expect(mergedProjects[0].id).toBe('b-id') // first in array order
+    // first in array order: B wins (keeping e1's id, v0.54.10) and C is the one downgraded
+    expect(mergedProjects[0].id).toBe('e1')
+    expect(result.downgrades.map((d) => d.incomingProjectId)).toEqual(['c-id'])
     expect(result.skipped).toBe(2) // C downgraded, A explicitly skipped
   })
 })

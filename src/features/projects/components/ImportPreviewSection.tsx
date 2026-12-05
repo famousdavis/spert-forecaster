@@ -237,8 +237,8 @@ export function ImportPreviewSection({
             const updateWithheldForSprints =
               !actions.includes('update') &&
               availableActions(conflict.type, imported.exportType, false, hasMatchingSprintId, access).includes('update')
-            // An editor on a name match is not offered Replace (it would delete
-            // the project), so the reason names only the exit they have.
+            // An editor on a name match is not offered Replace (owner only, A-01
+            // R1), so the reason names only the exit they have.
             const offersReplace = actions.includes('replace')
             const reasonId = `${idPrefix}-conflict-${incomingId}-update-reason`
 

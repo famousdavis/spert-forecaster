@@ -161,7 +161,7 @@ export function buildImportBannerDetails(result: ImportDecisionResult): string[]
 
 /**
  * D35 (v0.50.0): one line for each project the import WROTE that is archived here afterwards — an
- * Update, an id-conflict replace, a name-conflict replace whose entry followed it (D36), an add
+ * Update, a replace (it keeps the project's id since v0.54.10, so its entry stays), an add
  * whose id already had an entry, and Replace all. Entries follow the project id through an import
  * (D34) and are never cleared by one, so such a project lands hidden; without the line the message
  * would name a project the person cannot see. The same words by file and by crosslink: both reach

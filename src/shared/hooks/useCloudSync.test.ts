@@ -22,7 +22,6 @@ vi.mock('@/shared/firebase/firestore-driver', () => ({
   saveProjectImmediate: vi.fn(),
   saveProjectUpdateImmediate: vi.fn(),
   readProjectFromServer: vi.fn(),
-  commitReplace: vi.fn(),
   deleteProject: vi.fn(),
   cancelPendingSaves: vi.fn(),
   cancelPendingProjectSaves: vi.fn(),
@@ -55,8 +54,8 @@ import {
   loadProjects,
   saveProject,
   saveProjectImmediate,
+  saveProjectUpdateImmediate,
   readProjectFromServer,
-  commitReplace,
   deleteProject,
   subscribeToUserProjects,
   loadSettings,
@@ -130,9 +129,9 @@ beforeEach(() => {
   mutableAuth.currentUser = mockUser
   vi.mocked(loadProjects).mockResolvedValue(new Map())
   vi.mocked(saveProjectImmediate).mockResolvedValue(undefined)
+  vi.mocked(saveProjectUpdateImmediate).mockResolvedValue(undefined)
   vi.mocked(deleteProject).mockResolvedValue(undefined)
   vi.mocked(readProjectFromServer).mockResolvedValue(null)
-  vi.mocked(commitReplace).mockResolvedValue(undefined)
   vi.mocked(loadSettings).mockResolvedValue(null)
   vi.mocked(isProjectSaveOutstanding).mockReturnValue(false)
 
@@ -230,103 +229,52 @@ describe('useCloudSync — cloudDataLoaded signal (pitfall #88)', () => {
   })
 })
 
-// ── Phase 5: project:import owner pre-seed (pitfall #7) ──────────────────────
-describe('useCloudSync — project:import owner pre-seed (pitfall #7)', () => {
+// ── Phase 5: project:import of a replaced project (pitfall #7, A-01 D1) ─────
+// Since v0.54.10 a replace keeps the existing id, so its write is the masked
+// update: the sharing stays because nothing writes it (owner or not).
+describe('useCloudSync — project:import of a replaced project keeps its sharing by not writing it', () => {
   // Renders the hook, waits for hydration AND both handler captures, fires the
-  // snapshot callback to populate docMetaRef, then resets state to reflect the
-  // post-import Zustand state (winner in store, existing gone).
-  //
-  // The snapshot callback calls replaceProjectsFromCloud internally, which would
-  // overwrite state.projects — the setState AFTER the callback corrects for this.
-  async function setupForImportTest(
-    existingId: string,
-    winnerId: string,
-    existingDoc: FirestoreProjectDoc,
-  ) {
+  // snapshot callback to populate docMetaRef and the latest view, then sets the
+  // post-import Zustand state: the same id, with the file's content.
+  async function setupForImportTest(existingId: string, existingDoc: FirestoreProjectDoc) {
     renderHook(() => useCloudSync(mockUser, 'cloud'))
-    // Assert all three conditions in one waitFor to avoid the race between
-    // setCloudDataLoaded(true) (in finally) and subscribeToUserProjects() (called
-    // synchronously after finally, but with an async polling gap in waitFor).
     await waitFor(() => {
       expect(useProjectStore.getState().cloudDataLoaded).toBe(true)
       expect(capturedSnapshotCallback).toBeDefined()
       expect(capturedSyncBusHandler).toBeDefined()
     })
-    // Populate docMetaRef via the captured snapshot callback.
     act(() => {
       capturedSnapshotCallback!(new Map([[existingId, existingDoc]]))
     })
-    // Reset to post-import state: winner in the store, existing gone.
-    // Wrapped in act() because setState triggers Zustand subscriber notifications.
     act(() => {
       useProjectStore.setState({
-        projects: [makeProject({ id: winnerId, name: 'Alpha' })],
+        projects: [makeProject({ id: existingId, name: 'Alpha (from the file)' })],
         sprints: [],
       })
     })
   }
 
-  it('takes the winner\'s owner/members from a SERVER read of the original when the current user owns it (v0.54.3, f2b)', async () => {
-    const existingId = 'existing-1'
-    const winnerId = 'winner-1'
-    const existingDoc = makeFirestoreDoc({
-      owner: 'user-1', // current user IS the owner
-      members: { collab: 'editor' },
-    })
-    await setupForImportTest(existingId, winnerId, existingDoc)
-    vi.mocked(readProjectFromServer).mockResolvedValue(existingDoc)
+  for (const [who, owner, members] of [
+    ['the owner', 'user-1', { collab: 'editor' }],
+    ['an editor', 'someone-else', { 'user-1': 'editor', collab: 'editor' }],
+  ] as const) {
+    it(`${who}'s replace is one masked update of the same id: no create, no delete, no server read`, async () => {
+      const existingId = 'existing-1'
+      await setupForImportTest(existingId, makeFirestoreDoc({ owner, members }))
 
-    act(() => {
-      capturedSyncBusHandler!({
-        type: 'project:import',
-        replacedIdMap: new Map([[existingId, winnerId]]),
-        savedIds: [winnerId],
-        deletedIds: [existingId],
+      act(() => {
+        capturedSyncBusHandler!({ type: 'project:import', savedIds: [existingId], deletedIds: [] })
       })
+
+      await waitFor(() => expect(saveProjectUpdateImmediate).toHaveBeenCalled())
+      expect(vi.mocked(saveProjectUpdateImmediate).mock.calls.map(([id, d]) => [id, d.name])).toEqual([
+        [existingId, 'Alpha (from the file)'],
+      ])
+      expect(saveProjectImmediate).not.toHaveBeenCalled()
+      expect(deleteProject).not.toHaveBeenCalled()
+      expect(readProjectFromServer).not.toHaveBeenCalled()
     })
-
-    await waitFor(() => expect(commitReplace).toHaveBeenCalled())
-
-    expect(vi.mocked(readProjectFromServer).mock.calls).toEqual([[existingId]])
-    const [originalId, committedWinner, winnerDoc] = vi.mocked(commitReplace).mock.calls[0]
-    expect([originalId, committedWinner]).toEqual([existingId, winnerId])
-    // The winner keeps the sharing (pitfall #7), now from the server's copy.
-    expect(winnerDoc).toMatchObject({
-      owner: 'user-1',
-      members: { collab: 'editor' },
-    })
-    expect(vi.mocked(saveProjectImmediate).mock.calls.find(([id]) => id === winnerId)).toBeUndefined()
-  })
-
-  it('does NOT pre-seed when current user is not the owner — members are not preserved', async () => {
-    const existingId = 'existing-1'
-    const winnerId = 'winner-1'
-    const existingDoc = makeFirestoreDoc({
-      owner: 'someone-else', // a different user owns this doc
-      members: { 'user-1': 'editor', collab: 'editor' },
-    })
-    await setupForImportTest(existingId, winnerId, existingDoc)
-
-    act(() => {
-      capturedSyncBusHandler!({
-        type: 'project:import',
-        replacedIdMap: new Map([[existingId, winnerId]]),
-        savedIds: [winnerId],
-        deletedIds: [existingId],
-      })
-    })
-
-    await waitFor(() => expect(saveProjectImmediate).toHaveBeenCalled())
-
-    const calls = vi.mocked(saveProjectImmediate).mock.calls
-    const winnerCall = calls.find(([id]) => id === winnerId)
-    expect(winnerCall).toBeDefined()
-    // Pre-seed was skipped (owner guard failed).
-    // projectToFirestoreDoc falls back: existingDoc=undefined → owner: uid, members: {}
-    expect(winnerCall![1]).toMatchObject({ owner: 'user-1', members: {} })
-    // Old members were NOT carried over
-    expect(winnerCall![1].members).not.toHaveProperty('collab')
-  })
+  }
 })
 
 // ── Pass 5: snapshot user-guard and data-loss sentinel (H2 + I1) ─────────────
@@ -777,7 +725,6 @@ describe('useCloudSync — new-project create path (v0.35.1)', () => {
     act(() => {
       capturedSyncBusHandler!({
         type: 'project:import',
-        replacedIdMap: new Map(),
         savedIds: ['p1', 'p2'],
         deletedIds: [],
       })

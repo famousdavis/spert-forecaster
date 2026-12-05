@@ -122,10 +122,9 @@ describe('SD-6: a Story Map Replace keeps what only Forecaster can hold', () => 
     expect(mergedSprints.map((s) => s.id)).toEqual(['s-new'])
   })
 
-  it('name conflict: the winner takes the incoming id and still keeps the four fields', () => {
-    const { mergedProjects, result } = replaceWith(smProject('prod-renamed'), 'spert-story-map', 'name')
-    expect(mergedProjects[0].id).toBe('prod-renamed')
-    expect(result.replacedIdMap.get('prod-1')).toBe('prod-renamed')
+  it('name conflict: the winner keeps the existing id (v0.54.10, A-01 D1) and still keeps the four fields', () => {
+    const { mergedProjects } = replaceWith(smProject('prod-renamed'), 'spert-story-map', 'name')
+    expect(mergedProjects[0].id).toBe('prod-1')
     expect(keptFields(mergedProjects[0])).toEqual(EXISTING_KEPT)
   })
 

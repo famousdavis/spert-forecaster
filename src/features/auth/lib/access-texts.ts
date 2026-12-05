@@ -14,9 +14,12 @@ export const importViewerNote = (name: string) => `You can only view "${name}", 
 export const importNotInCloudNote = (name: string) =>
   `"${name}" isn't in your cloud account, so this file can't update or replace it.`
 
-/** Import preview (T7): why an editor is not offered Replace on a name conflict. */
+/**
+ * Import preview (T7): why an editor is not offered Replace on a name conflict.
+ * Owner-approved wording (William, A-01 R1, 2026-12-05). Change it only with the owner.
+ */
 export const importEditorReplaceNote = (name: string) =>
-  `Replace isn't offered: it would delete "${name}", and only its owner can delete it.`
+  `Replace isn't offered: only the owner of "${name}" can replace it with a different project that has the same name.`
 
 // Read-only projects (Brief 39 PR B): a project the user can only view
 // (`viewer`), or one no cloud view for this account contains (`not-in-cloud`,
