@@ -32,7 +32,7 @@ describe('the approved texts, word for word (known-bad: a text changed without t
     ['T1b', NOT_IN_CLOUD_BANNER, 'Not in your cloud account — this project is view only. It may have been unshared from you or deleted, or made while you were signed out. You can still export it. It leaves this list when your projects next update.'],
     ['T2', VIEW_ONLY_REASON, 'View only — this project is shared with you as a viewer.'],
     ['T2b', NOT_IN_CLOUD_REASON, "View only — this project isn't in your cloud account."],
-    ['T3', OWNER_ONLY_DELETE_REASON, "Only the project's owner can delete it. To remove it from your list, ask the owner to stop sharing it with you."],
+    ['T3', OWNER_ONLY_DELETE_REASON, "Only the project's owner can delete it."],
     ['T4', VIEW_ONLY_BADGE, 'View only'],
     ['T4b', NOT_IN_CLOUD_BADGE, 'Not in cloud'],
     ['T4c', NOT_IN_CLOUD_LIST_NOTE, 'Projects marked "Not in cloud" aren\'t in your cloud account and are view only. Export any you want to keep: they leave this list when your projects next update — adding, copying or importing a project counts.'],

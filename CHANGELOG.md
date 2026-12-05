@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.54.12 - 2026-12-05
+
+Leave is now on the project's tile, where Delete is for its owner. Before, it was in the row of buttons that appears only when you point at the tile, and the tile still showed a greyed-out Delete you could not use.
+
+### Changed
+- **Leave is now on the project's tile, where Delete is for its owner.** In cloud mode, the tile of a project you edit or view for someone else now shows the Leave project button at the end of the project's name, in the place where its owner sees Delete. It is always shown, as Delete is, so you no longer need to point at the tile or move to it with the keyboard to find it. It is the same door-and-arrow button as before: grey, turning red when you point at it or move to it. What it does has not changed: it asks "Leave this project?" first, and when you leave, the project disappears from your list and a message confirms it: You left “‹project›”. If you cannot leave, you are told why, and the project stays where it was. After you leave, the keyboard focus moves to the next project, as it does after a Delete; if you choose Cancel, or the Leave does not go through, it returns to the Leave button.
+- **A shared project's tile no longer shows a Delete you cannot use.** Until now, the tile of a project shared with you showed a greyed-out Delete beside the name, with a tooltip telling you to ask the owner to stop sharing it with you. Leave now takes its place, so the tile shows one of the two, never both. Delete is unchanged for a project you own, in local mode, and for a project marked Not in cloud.
+- **Screen readers name the button after the project.** The Leave button is now read as Leave ‹project›, matching Delete ‹project› on a tile you own. Its tooltip still reads Leave project.
+
+### Notes
+- **Why now.** Every SPERT® Suite app with a project dashboard now puts Leave in the same place, the spot where the owner sees Delete, because that is where someone looks to take a project off their list. The buttons that appear when you point at a tile sit in their own row below the name, so they never cover it. This was checked at the narrowest tile width with a 120-character project name and a 60-letter single word.
+- No dependency, security-rules, server or legal-document change. Leaving sends the same request as in v0.54.11.
+
+### Internal
+- **`ProjectTile`**: Delete's slot (the `relative z-[1] inline-flex flex-none` span at the end of `NAME_ROW`) renders `LeaveIconButton` when `showLeave && onLeave`, and otherwise the sr-only reason and `TrashIconButton`, as before. Leave is removed from `REVEAL`. The gate is unchanged: `useProjectLeave`'s `canLeave`, that is, cloud mode, a signed-in user, a loaded cloud view and `canLeaveProject` on the role `roleFromDoc` derives from the `owner` field.
+- **Labels**: the tile's Leave `aria-label` is `Leave ‹name›` (was `Leave project ‹name›`); `title` stays `Leave project`. `tile-focus.ts`'s `PREFIX.leave` is `'Leave '`; no other tile control's label starts with it.
+- **`OWNER_ONLY_DELETE_REASON`** (`access-texts.ts`) now reads "Only the project's owner can delete it." It shows only in a transient state, an editor or a viewer with no signed-in user while the store still marks a cloud load done, which `useCloudSync`'s cleanup clears, and it stays as the fail-closed fallback.
+- **Tests.** `ProjectsTab.leave.test.tsx` pins the slot: a member tile has Leave as the name row's last control, not in the revealed row, and no Delete; the owner, not-in-cloud, being-created, local-mode and signed-out tiles have Delete and no Leave; the glyph's three elements, its attributes and Delete's size and classes. The flow tests start from the name row's Leave: the write, the notice, a refusal shown, and focus after each. `ProjectsTab.access.test.tsx` and `ProjectsTab.archive.test.tsx` now expect Leave where they expected a member's disabled Delete, plus the signed-out fallback. Eleven of the new or changed tests fail on v0.54.11; the signed-out fallback passes there too, since that Delete is unchanged. Tests: 3,623 in 208 files, up from 3,619.
+
 ## v0.54.11 - 2026-12-05
 
 You can now leave a project someone shared with you. Before, a shared project stayed in your list until its owner removed you, and you had no way to take it off yourself.
