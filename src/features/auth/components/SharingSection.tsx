@@ -9,7 +9,6 @@ import { useAuth } from '@/shared/providers/AuthProvider'
 import { useStorageMode } from '@/shared/hooks/useStorageMode'
 import {
   getProjectMembers,
-  shareProject,
   removeProjectMember,
   updateMemberRole,
 } from '@/shared/firebase/firestore-sharing'
@@ -61,11 +60,11 @@ export function SharingSection({ projectId, projectName }: SharingSectionProps) 
   const { user } = useAuth()
   const { mode } = useStorageMode()
   const [members, setMembers] = useState<ProjectMember[]>([])
-  const [email, setEmail] = useState('')
   const [role, setRole] = useState<ProjectRole>('editor')
   const [isLoading, setIsLoading] = useState(false)
+  // A failed Remove or role change. Shown whatever the flag (v0.54.9): it used to render only with
+  // INVITATIONS_ENABLED off, so with the flag on, as it is live, either failure said nothing.
   const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
 
   // Bulk-invite state (flag-on path)
   const [bulkEmails, setBulkEmails] = useState('')
@@ -130,25 +129,10 @@ export function SharingSection({ projectId, projectName }: SharingSectionProps) 
 
   if (mode !== 'cloud' || !user) return null
 
-  // --- Flag-OFF (legacy single-email) handlers ---
-
-  const handleShare = async () => {
-    if (!email.trim()) return
-    setIsLoading(true)
-    setError('')
-    setSuccess('')
-    const result = await shareProject(user.uid, projectId, email.trim(), role)
-    if (result.success) {
-      setSuccess(`Shared with ${email.trim()}`)
-      setEmail('')
-      await loadMembers()
-    } else {
-      setError(result.error || 'Failed to share')
-    }
-    setIsLoading(false)
-  }
+  // --- Member handlers (both flag states) ---
 
   const handleRemove = async (targetUid: string) => {
+    setError('')
     const result = await removeProjectMember(user.uid, projectId, targetUid)
     if (result.success) {
       await loadMembers()
@@ -158,6 +142,7 @@ export function SharingSection({ projectId, projectName }: SharingSectionProps) 
   }
 
   const handleRoleChange = async (targetUid: string, newRole: ProjectRole) => {
+    setError('')
     const result = await updateMemberRole(user.uid, projectId, targetUid, newRole)
     if (result.success) {
       await loadMembers()
@@ -269,133 +254,28 @@ export function SharingSection({ projectId, projectName }: SharingSectionProps) 
         />
       )}
 
-      {/* Add member form (owner only) */}
-      {isOwner && (
+      {/* Invite form (owner only). A build with INVITATIONS_ENABLED off shows no add form at all
+          (v0.54.9): the legacy single-email path it used to show is gone. */}
+      {isOwner && INVITATIONS_ENABLED && (
         <>
-          {INVITATIONS_ENABLED ? (
-            <>
-              <div className="space-y-2">
-                <textarea
-                  ref={inviteEmailsRef}
-                  name="bulkInviteEmails"
-                  aria-label="Invite email addresses"
-                  autoComplete="off"
-                  value={bulkEmails}
-                  onChange={(e) => {
-                    setBulkEmails(e.target.value)
-                    if (inviteResult) setInviteResult(null)
-                  }}
-                  placeholder="Enter email addresses separated by commas, semicolons, or newlines"
-                  rows={3}
-                  className="w-full p-1.5 text-sm border border-spert-border dark:border-gray-600 rounded bg-white dark:bg-gray-700 text-spert-text dark:text-gray-100"
-                />
-                <div className="flex gap-2 items-center">
-                  <select
-                    name="bulkInviteRole"
-                    aria-label="Invitee role"
-                    value={role}
-                    onChange={(e) => setRole(e.target.value as ProjectRole)}
-                    className="p-1.5 text-sm border border-spert-border dark:border-gray-600 rounded bg-white dark:bg-gray-700 text-spert-text dark:text-gray-100 cursor-pointer"
-                  >
-                    <option value="editor">Editor</option>
-                    <option value="viewer">Viewer</option>
-                  </select>
-                  <button
-                    onClick={handleBulkInvite}
-                    disabled={isLoading || !bulkEmails.trim()}
-                    className="px-3 py-1.5 text-sm font-medium rounded bg-spert-blue text-white hover:bg-blue-600 disabled:opacity-50 cursor-pointer"
-                  >
-                    {isLoading ? '...' : 'Invite'}
-                  </button>
-                </div>
-              </div>
-
-              {inviteResult && (
-                <div className="text-xs space-y-0.5">
-                  {inviteResult.added.length > 0 && (
-                    <p className="text-green-600 dark:text-green-400">
-                      Added {inviteResult.added.length}: {inviteResult.added.join(', ')}
-                    </p>
-                  )}
-                  {inviteResult.invited.length > 0 && (
-                    <p className="text-spert-blue dark:text-blue-300">
-                      Invited {inviteResult.invited.length}: {inviteResult.invited.join(', ')}
-                    </p>
-                  )}
-                  {inviteResult.failed.map((f) => (
-                    <p key={f.email} className="text-red-600 dark:text-red-400">
-                      Skipped {f.email} ({f.reason})
-                    </p>
-                  ))}
-                </div>
-              )}
-
-              {pendingInvites.length > 0 && (
-                <div className="space-y-1">
-                  <h5 className="text-xs font-semibold text-spert-text-secondary dark:text-gray-400">
-                    Pending Invitations
-                  </h5>
-                  {pendingInvites.map((inv) => (
-                    <div key={inv.tokenId} className="flex items-center gap-2 text-xs py-1">
-                      <span className="flex-1 truncate text-spert-text dark:text-gray-200">
-                        {inv.inviteeEmail}
-                      </span>
-                      <span className="text-spert-text-muted dark:text-gray-400 capitalize">
-                        {inv.role}
-                      </span>
-                      <button
-                        onClick={() => handleResend(inv.tokenId)}
-                        disabled={actionBusy !== null || inv.emailSendCount >= 5}
-                        title={`Resend (${inv.emailSendCount}/5)`}
-                        className="text-spert-blue dark:text-blue-300 hover:underline disabled:opacity-50 cursor-pointer"
-                      >
-                        Resend ({inv.emailSendCount}/5)
-                      </button>
-                      <button
-                        onClick={() => {
-                          rememberRevokedRow(inv.tokenId)
-                          setRevokeConfirmTokenId(inv.tokenId)
-                        }}
-                        disabled={actionBusy !== null}
-                        data-row-key={inv.tokenId}
-                        className="text-red-600 dark:text-red-400 hover:underline disabled:opacity-50 cursor-pointer"
-                      >
-                        Revoke
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {sendError && <p className="text-xs text-red-600 dark:text-red-400">{sendError}</p>}
-
-              <ConfirmDialog
-                isOpen={revokeConfirmTokenId !== null}
-                title="Revoke invitation?"
-                message="The recipient will no longer be able to use this invitation link. You can re-invite them afterward."
-                confirmLabel="Revoke"
-                cancelLabel="Cancel"
-                variant="danger"
-                onConfirm={() => revokeConfirmTokenId && handleRevoke(revokeConfirmTokenId)}
-                onCancel={() => setRevokeConfirmTokenId(null)}
-                returnFocusTo={afterRevokeFocus}
-              />
-            </>
-          ) : (
-            <div className="flex gap-2 items-end">
-              <input
-                type="email"
-                name="shareInviteEmail"
-                aria-label="Invitee email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="Email address"
-                autoComplete="off"
-                className="flex-1 p-1.5 text-sm border border-spert-border dark:border-gray-600 rounded bg-white dark:bg-gray-700 text-spert-text dark:text-gray-100"
-                onKeyDown={(e) => e.key === 'Enter' && handleShare()}
-              />
+          <div className="space-y-2">
+            <textarea
+              ref={inviteEmailsRef}
+              name="bulkInviteEmails"
+              aria-label="Invite email addresses"
+              autoComplete="off"
+              value={bulkEmails}
+              onChange={(e) => {
+                setBulkEmails(e.target.value)
+                if (inviteResult) setInviteResult(null)
+              }}
+              placeholder="Enter email addresses separated by commas, semicolons, or newlines"
+              rows={3}
+              className="w-full p-1.5 text-sm border border-spert-border dark:border-gray-600 rounded bg-white dark:bg-gray-700 text-spert-text dark:text-gray-100"
+            />
+            <div className="flex gap-2 items-center">
               <select
-                name="shareInviteRole"
+                name="bulkInviteRole"
                 aria-label="Invitee role"
                 value={role}
                 onChange={(e) => setRole(e.target.value as ProjectRole)}
@@ -405,20 +285,92 @@ export function SharingSection({ projectId, projectName }: SharingSectionProps) 
                 <option value="viewer">Viewer</option>
               </select>
               <button
-                onClick={handleShare}
-                disabled={isLoading || !email.trim()}
+                onClick={handleBulkInvite}
+                disabled={isLoading || !bulkEmails.trim()}
                 className="px-3 py-1.5 text-sm font-medium rounded bg-spert-blue text-white hover:bg-blue-600 disabled:opacity-50 cursor-pointer"
               >
-                {isLoading ? '...' : 'Share'}
+                {isLoading ? '...' : 'Invite'}
               </button>
             </div>
+          </div>
+
+          {inviteResult && (
+            <div className="text-xs space-y-0.5">
+              {inviteResult.added.length > 0 && (
+                <p className="text-green-600 dark:text-green-400">
+                  Added {inviteResult.added.length}: {inviteResult.added.join(', ')}
+                </p>
+              )}
+              {inviteResult.invited.length > 0 && (
+                <p className="text-spert-blue dark:text-blue-300">
+                  Invited {inviteResult.invited.length}: {inviteResult.invited.join(', ')}
+                </p>
+              )}
+              {inviteResult.failed.map((f) => (
+                <p key={f.email} className="text-red-600 dark:text-red-400">
+                  Skipped {f.email} ({f.reason})
+                </p>
+              ))}
+            </div>
           )}
+
+          {pendingInvites.length > 0 && (
+            <div className="space-y-1">
+              <h5 className="text-xs font-semibold text-spert-text-secondary dark:text-gray-400">
+                Pending Invitations
+              </h5>
+              {pendingInvites.map((inv) => (
+                <div key={inv.tokenId} className="flex items-center gap-2 text-xs py-1">
+                  <span className="flex-1 truncate text-spert-text dark:text-gray-200">
+                    {inv.inviteeEmail}
+                  </span>
+                  <span className="text-spert-text-muted dark:text-gray-400 capitalize">
+                    {inv.role}
+                  </span>
+                  <button
+                    onClick={() => handleResend(inv.tokenId)}
+                    disabled={actionBusy !== null || inv.emailSendCount >= 5}
+                    title={`Resend (${inv.emailSendCount}/5)`}
+                    className="text-spert-blue dark:text-blue-300 hover:underline disabled:opacity-50 cursor-pointer"
+                  >
+                    Resend ({inv.emailSendCount}/5)
+                  </button>
+                  <button
+                    onClick={() => {
+                      rememberRevokedRow(inv.tokenId)
+                      setRevokeConfirmTokenId(inv.tokenId)
+                    }}
+                    disabled={actionBusy !== null}
+                    data-row-key={inv.tokenId}
+                    className="text-red-600 dark:text-red-400 hover:underline disabled:opacity-50 cursor-pointer"
+                  >
+                    Revoke
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {sendError && <p className="text-xs text-red-600 dark:text-red-400">{sendError}</p>}
+
+          <ConfirmDialog
+            isOpen={revokeConfirmTokenId !== null}
+            title="Revoke invitation?"
+            message="The recipient will no longer be able to use this invitation link. You can re-invite them afterward."
+            confirmLabel="Revoke"
+            cancelLabel="Cancel"
+            variant="danger"
+            onConfirm={() => revokeConfirmTokenId && handleRevoke(revokeConfirmTokenId)}
+            onCancel={() => setRevokeConfirmTokenId(null)}
+            returnFocusTo={afterRevokeFocus}
+          />
         </>
       )}
 
-      {!INVITATIONS_ENABLED && error && <p className="text-xs text-red-500">{error}</p>}
-      {!INVITATIONS_ENABLED && success && (
-        <p className="text-xs text-green-600 dark:text-green-400">{success}</p>
+      {error && (
+        <p className="text-xs text-red-600 dark:text-red-400" role="alert">
+          {error}
+        </p>
       )}
     </div>
   )

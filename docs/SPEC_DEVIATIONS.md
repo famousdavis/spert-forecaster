@@ -66,8 +66,8 @@ than by a check, and the most recent in the *sprint* table. A field added to
 `Project`, `Sprint` or `Milestone` without a class entry now fails `tsc`.
 
 **Consequence — user-visible, two ways.**
-- After a cloud migration reassigns a project's ID (collision or
-  permission-denied), a later Story Map send matches by **name**. Previously
+- After a cloud migration reassigns a project's ID (since v0.54.9, only when
+  another account already holds it), a later Story Map send matches by **name**. Previously
   only skip / copy / **replace** were offered, and `replace` destroys the
   forecast configuration `update` exists to protect. `update` is now reachable
   when identity is demonstrable.

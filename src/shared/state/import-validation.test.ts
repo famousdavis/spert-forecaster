@@ -148,6 +148,12 @@ describe('validateImportData – project validation', () => {
     )
   })
 
+  it('a whitespace-only project name imports as "Untitled" (v0.54.9); an empty one is still refused', () => {
+    const data = makeExportData([makeProject({ name: ' \t\n ' }), makeProject({ id: 'proj-2', name: '  Kept  ' })])
+    expect(validateImportData(data)).toBe(true)
+    expect(envelope(data).projects.map((p) => p.name)).toEqual(['Untitled', '  Kept  '])
+  })
+
   it('accepts project name at exactly 200 chars', () => {
     const name = 'A'.repeat(200)
     expect(validateImportData(makeExportData([makeProject({ name })]))).toBe(true)
@@ -316,6 +322,12 @@ describe('validateImportData – milestone validation', () => {
         makeExportData([makeProject({ milestones: [makeMilestone({ name: '' })] })]),
       ),
     ).toThrow('missing a valid "name"')
+  })
+
+  it('a whitespace-only milestone name imports as "Untitled" (v0.54.9); an empty one is still refused', () => {
+    const data = makeExportData([makeProject({ milestones: [makeMilestone({ name: '   ' })] })])
+    expect(validateImportData(data)).toBe(true)
+    expect((envelope(data).projects[0].milestones as { name: string }[])[0].name).toBe('Untitled')
   })
 
   it('rejects milestone name exceeding 200 chars', () => {

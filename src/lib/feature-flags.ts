@@ -9,7 +9,8 @@
 /**
  * Bulk email-based invitation flow.
  *
- * Flag-OFF: SharingSection renders the legacy single-email shareProject path.
+ * Flag-OFF: SharingSection shows the member list (roles, Remove) and no add
+ *           form: the legacy single-email path was removed in v0.54.9.
  *           AuthProvider does not call claimPendingInvitations.
  *           InvitationBanner / useInvitationLanding short-circuit to idle.
  *

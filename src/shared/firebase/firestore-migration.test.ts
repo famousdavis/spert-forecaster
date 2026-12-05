@@ -11,14 +11,21 @@ import type { Sprint } from '@/shared/types'
 const mockSaveProjectImmediate = vi.fn()
 const mockSaveSettingsImmediate = vi.fn()
 const mockUpsertProfile = vi.fn()
-const mockProjectExists = vi.fn()
+// v0.54.9 (F1): the upload reads each target from the server and writes in place or creates. The
+// rules refuse a read of an id this account does not hold, so a refusal is the default answer
+// here: the old default (an existence check answering "no") is one no rule ever gives.
+const mockReadProjectFromServer = vi.fn()
+const mockSaveProjectUpdateImmediate = vi.fn()
+const denied = () => Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' })
+const othersDoc = { owner: 'someone-else', members: {} }
 // v0.50.0: the upload's tile colour and archive write (firestore-migration.prefs.test.ts tests it).
 const mockUploadProjectPrefs = vi.fn()
 
 vi.mock('./firestore-driver', () => ({
   saveProjectImmediate: (...args: unknown[]) => mockSaveProjectImmediate(...args),
   saveSettingsImmediate: (...args: unknown[]) => mockSaveSettingsImmediate(...args),
-  projectExists: (...args: unknown[]) => mockProjectExists(...args),
+  readProjectFromServer: (...args: unknown[]) => mockReadProjectFromServer(...args),
+  saveProjectUpdateImmediate: (...args: unknown[]) => mockSaveProjectUpdateImmediate(...args),
   uploadProjectPrefs: (...args: unknown[]) => mockUploadProjectPrefs(...args),
 }))
 
@@ -105,7 +112,9 @@ const testProfile: FirestoreProfileDoc = {
 describe('migrateLocalToCloud', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockProjectExists.mockResolvedValue(false)
+    localStorage.clear()
+    mockReadProjectFromServer.mockRejectedValue(denied())
+    mockSaveProjectUpdateImmediate.mockResolvedValue(undefined)
     mockSaveProjectImmediate.mockResolvedValue(undefined)
     mockSaveSettingsImmediate.mockResolvedValue(undefined)
     mockUploadProjectPrefs.mockResolvedValue(undefined)
@@ -140,16 +149,16 @@ describe('migrateLocalToCloud', () => {
     )
   })
 
-  it('detects ID collision and generates new ID', async () => {
-    mockProjectExists.mockImplementation((id: string) =>
-      Promise.resolve(id === 'p1') // p1 collides, p2 does not
+  it('another account holding an id gives the project a new one, reported as a notice, not an error', async () => {
+    mockReadProjectFromServer.mockImplementation((id: string) =>
+      id === 'p1' ? Promise.resolve(othersDoc) : Promise.reject(denied()) // p1 is someone else's, p2 is new
     )
 
     const result = await migrateLocalToCloud('uid-1', testProfile)
 
     expect(result.projectsUploaded).toBe(2)
-    expect(result.errors).toHaveLength(1)
-    expect(result.errors[0]).toContain('Project "Project Alpha" had ID collision')
+    expect(result.errors).toEqual([])
+    expect(result.reassigned).toEqual(['Project Alpha'])
 
     // p1 should have been saved with a new UUID, p2 with original ID
     const firstSaveId = mockSaveProjectImmediate.mock.calls[0][0]
@@ -158,17 +167,13 @@ describe('migrateLocalToCloud', () => {
     expect(secondSaveId).toBe('p2') // no collision → keep ID
   })
 
-  it('handles permission-denied on collision check by generating new ID', async () => {
-    mockProjectExists.mockRejectedValue(new Error('permission-denied'))
-
+  it('a refused read is not a collision: each project is created under its own id', async () => {
     const result = await migrateLocalToCloud('uid-1', testProfile)
 
     expect(result.projectsUploaded).toBe(2)
-    // IDs should both be new UUIDs
-    const firstSaveId = mockSaveProjectImmediate.mock.calls[0][0]
-    const secondSaveId = mockSaveProjectImmediate.mock.calls[1][0]
-    expect(firstSaveId).not.toBe('p1')
-    expect(secondSaveId).not.toBe('p2')
+    expect(result.errors).toEqual([])
+    expect(result.reassigned).toEqual([])
+    expect(mockSaveProjectImmediate.mock.calls.map(([id]) => id)).toEqual(['p1', 'p2'])
   })
 
   it('accumulates errors without stopping migration', async () => {
@@ -277,8 +282,6 @@ describe('migrateLocalToCloud', () => {
     // pass just as happily against a converter that is broken for every input,
     // or against a harness where the real implementation never got installed.
     it('CONTROL — with no reassignment, sprints reach the uploaded document', async () => {
-      mockProjectExists.mockResolvedValue(false)
-
       await migrateLocalToCloud('uid-1', testProfile)
 
       const [savedId, doc] = mockSaveProjectImmediate.mock.calls[0]
@@ -290,9 +293,9 @@ describe('migrateLocalToCloud', () => {
       ])
     })
 
-    it('carries the sprints across an ID collision, remapped to the new ID', async () => {
-      mockProjectExists.mockImplementation((id: string) =>
-        Promise.resolve(id === 'p1')
+    it('carries the sprints across an ID another account holds, remapped to the new ID', async () => {
+      mockReadProjectFromServer.mockImplementation((id: string) =>
+        id === 'p1' ? Promise.resolve(othersDoc) : Promise.reject(denied())
       )
 
       await migrateLocalToCloud('uid-1', testProfile)
@@ -305,20 +308,24 @@ describe('migrateLocalToCloud', () => {
       for (const s of doc.sprints) expect(s.projectId).toBe(newId)
     })
 
-    it('carries the sprints when permission-denied forces a new ID', async () => {
-      mockProjectExists.mockRejectedValue(new Error('permission-denied'))
+    it('carries the sprints when a refused create at its own id forces a new ID', async () => {
+      mockSaveProjectImmediate.mockImplementation((id: string) =>
+        id === 'p1' ? Promise.reject(denied()) : Promise.resolve(undefined)
+      )
 
       await migrateLocalToCloud('uid-1', testProfile)
 
-      const [newId, doc] = mockSaveProjectImmediate.mock.calls[0]
+      // calls[0] is the refused create at 'p1'; calls[1] is the one under the new id.
+      expect(mockSaveProjectImmediate.mock.calls[0][0]).toBe('p1')
+      const [newId, doc] = mockSaveProjectImmediate.mock.calls[1]
       expect(newId).not.toBe('p1')
       expect(doc.sprints).toHaveLength(2)
       for (const s of doc.sprints) expect(s.projectId).toBe(newId)
     })
 
     it('does NOT mint new sprint IDs — migration moves a project, it does not copy one', async () => {
-      mockProjectExists.mockImplementation((id: string) =>
-        Promise.resolve(id === 'p1')
+      mockReadProjectFromServer.mockImplementation((id: string) =>
+        id === 'p1' ? Promise.resolve(othersDoc) : Promise.reject(denied())
       )
 
       await migrateLocalToCloud('uid-1', testProfile)
@@ -335,12 +342,16 @@ describe('migrateLocalToCloud', () => {
     })
 
     it('keeps each project to its own sprints when every ID is reassigned', async () => {
-      mockProjectExists.mockRejectedValue(new Error('permission-denied'))
+      mockSaveProjectImmediate.mockImplementation((id: string) =>
+        id === 'p1' || id === 'p2' ? Promise.reject(denied()) : Promise.resolve(undefined)
+      )
 
       await migrateLocalToCloud('uid-1', testProfile)
 
-      const [alphaId, alphaDoc] = mockSaveProjectImmediate.mock.calls[0]
-      const [betaId, betaDoc] = mockSaveProjectImmediate.mock.calls[1]
+      const saved = mockSaveProjectImmediate.mock.calls.filter(([id]) => id !== 'p1' && id !== 'p2')
+      const [alphaId, alphaDoc] = saved[0]
+      const [betaId, betaDoc] = saved[1]
+      expect(alphaId).not.toBe('p1')
       expect(alphaId).not.toBe(betaId)
       expect(alphaDoc.sprints.map((s: { id: string }) => s.id)).toEqual([
         'alpha-s1',
@@ -353,18 +364,15 @@ describe('migrateLocalToCloud', () => {
     })
   })
 
-  it('reports the permission-denied reassignment instead of passing it off as a clean upload', async () => {
-    mockProjectExists.mockRejectedValue(new Error('permission-denied'))
+  it('reports every reassignment by name, as a notice and not an error, so the switch still completes', async () => {
+    mockReadProjectFromServer.mockResolvedValue(othersDoc)
 
     const result = await migrateLocalToCloud('uid-1', testProfile)
 
-    // Both projects were reassigned. The collision branch already said so; this
-    // branch used to say nothing at all, so a reassignment caused by someone
-    // else owning the id reached the user as an unqualified success.
-    expect(result.errors).toHaveLength(2)
-    for (const name of ['Project Alpha', 'Project Beta']) {
-      expect(result.errors.some((e) => e.includes(name))).toBe(true)
-    }
+    // A reassignment is never passed off as a plain success: it is named. But it is not an
+    // error either (v0.54.9): every caller keeps the mode local on any error.
+    expect(result.errors).toEqual([])
+    expect(result.reassigned).toEqual(['Project Alpha', 'Project Beta'])
   })
 
   // E1 (profile email binding, v0.54.6): the profile row is not the user's data, and the

@@ -2,17 +2,13 @@
 // Licensed under the GNU General Public License v3.0.
 // See LICENSE file in the project root for full license text.
 
-// Project sharing operations — find users, add/remove members, manage roles.
+// Project sharing operations — list members, remove members, manage roles. Members are added by
+// the suite's invitation flow (firestore-invitations.ts), never here.
 
 import {
-  collection,
   doc,
   getDoc,
-  getDocs,
   updateDoc,
-  query,
-  where,
-  limit,
   runTransaction,
   deleteField,
   type DocumentReference,
@@ -44,62 +40,6 @@ async function verifyProjectOwner(
 }
 
 /**
- * Find a user by email address. Returns null if not found or invalid.
- *
- * The `limit(1)` is load-bearing, not just an optimization: the
- * `spertforecaster_profiles` Firestore rule constrains `list` to
- * `request.query.limit <= 1`, so an unbounded query here is rejected with
- * PERMISSION_DENIED. Email is unique per profile, so one result is sufficient.
- * Do not remove it. (This is the legacy single-email share path, reachable
- * only when INVITATIONS_ENABLED is false; the constraint keeps it rule-safe
- * regardless of the flag.)
- */
-export async function findUserByEmail(email: string): Promise<{ uid: string; profile: FirestoreProfileDoc } | null> {
-  if (!db) return null
-  const cleaned = email.toLowerCase().trim()
-  if (!cleaned || cleaned.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) return null
-  const q = query(
-    collection(db, COLLECTIONS.profiles),
-    where('email', '==', cleaned),
-    limit(1)
-  )
-  const snap = await getDocs(q)
-  if (snap.empty) return null
-  const docSnap = snap.docs[0]!
-  return { uid: docSnap.id, profile: docSnap.data() as FirestoreProfileDoc }
-}
-
-/** Share a project with another user by email. Only the project owner can share. */
-export async function shareProject(
-  currentUid: string,
-  projectId: string,
-  email: string,
-  role: ProjectRole
-): Promise<SharingResult> {
-  if (!db) return { success: false, error: 'Firestore not available' }
-
-  const verification = await verifyProjectOwner(projectId, currentUid)
-  if (!verification.ok) return verification.result
-  const { projectRef } = verification
-
-  // Find target user
-  const targetUser = await findUserByEmail(email)
-  if (!targetUser) return { success: false, error: 'User not found. They must sign in to SPERT Forecaster first.' }
-  if (targetUser.uid === currentUid) return { success: false, error: 'Cannot share with yourself' }
-
-  // Add member
-  try {
-    await updateDoc(projectRef, {
-      [`members.${targetUser.uid}`]: role,
-    })
-  } catch (err) {
-    return { success: false, error: `Failed to update project: ${err}` }
-  }
-
-  return { success: true }
-}
-
-/**
  * Remove a member from a project. Three-guard transactional pattern (Lesson 50):
  *
  *   Guard 1 (pre-tx, fast-fail): caller cannot remove themselves.
@@ -112,8 +52,7 @@ export async function shareProject(
  *
  * `verifyProjectOwner`'s pre-flight read is intentionally dropped here — Guard 2
  * inside the transaction provides the same check atomically. The helper remains
- * for `shareProject` and `updateMemberRole`, which still benefit from the early
- * return shape.
+ * for `updateMemberRole`, which still benefits from the early return shape.
  *
  * Guards throw plain `Error` objects (no `.code` property). The catch block
  * surfaces `err.message` directly into `SharingResult.error`; UI callers must

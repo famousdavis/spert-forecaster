@@ -9,13 +9,13 @@ import {
   THIS_APP_ID,
   appDisplayName,
   displayModelName,
-  UNTITLED,
   claimErrorMessage,
   claimNoneMessage,
   claimedElsewhereMessage,
   describeClaimFailure,
   listNames,
 } from './claim-wording'
+import { UNTITLED } from '@/shared/lib/untitled'
 import { TOS_APP_ID } from './tos'
 
 const TEMPORARY =
@@ -70,10 +70,10 @@ describe('outcome 2: accepted in another app (R4c)', () => {
 describe('outcomes 3, 4 and 5', () => {
   it('none names the address, or the signed-in account when there is none (R4b)', () => {
     expect(claimNoneMessage('student@ufl.edu')).toBe(
-      'No pending invitation was found for student@ufl.edu. Check that this is the address the invitation was sent to, or ask the person who invited you to send a new one.'
+      'No pending invitation was found for student@ufl.edu. If you have already accepted it, you should already have access. Otherwise, check that this is the address the invitation was sent to, or ask the person who invited you to send a new one.'
     )
     expect(claimNoneMessage(null)).toBe(
-      'No pending invitation was found for the account you signed in with. Check that this is the address the invitation was sent to, or ask the person who invited you to send a new one.'
+      'No pending invitation was found for the account you signed in with. If you have already accepted it, you should already have access. Otherwise, check that this is the address the invitation was sent to, or ask the person who invited you to send a new one.'
     )
     expect(claimNoneMessage('')).toBe(claimNoneMessage(null))
   })

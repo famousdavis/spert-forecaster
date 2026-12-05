@@ -24,7 +24,6 @@ vi.mock('@/shared/providers/AuthProvider', () => ({
 vi.mock('@/shared/hooks/useStorageMode', () => ({ useStorageMode: () => ({ mode: 'cloud' }) }))
 vi.mock('@/shared/firebase/firestore-sharing', () => ({
   getProjectMembers: async () => [{ uid: 'u1', email: 'owner@example.com', displayName: 'Owner', role: 'owner' }],
-  shareProject: vi.fn(),
   removeProjectMember: vi.fn(),
   updateMemberRole: vi.fn(),
 }))
