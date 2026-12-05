@@ -69,6 +69,15 @@ export const canEditProject = (access: ProjectAccess): boolean => access === 'ow
 export const canDeleteProject = (access: ProjectAccess): boolean => access === 'owner'
 
 /**
+ * May be offered Leave project (A-01): a member who is not the owner. `access` is the role
+ * roleFromDoc derived from the document's `owner` FIELD and `members`, so an entry in `members`
+ * reading 'owner' never makes this false, and the owner field always does. Never for
+ * `not-in-cloud`, nor for a project with no entry (one this browser is creating). The caller also
+ * requires cloud mode, a signed-in user and a first cloud load that has succeeded.
+ */
+export const canLeaveProject = (access: ProjectAccess | undefined): boolean => access === 'editor' || access === 'viewer'
+
+/**
  * Holding this project blocks Replace all: a Replace all would delete it, and
  * the cloud refuses that to anyone but its owner. A `not-in-cloud` project does
  * not block it — the import never sends a delete for a project no cloud view

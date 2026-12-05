@@ -2,7 +2,7 @@
 // Licensed under the GNU General Public License v3.0.
 // See LICENSE file in the project root for full license text.
 
-// Project sharing operations — list members, remove members, manage roles. Members are added by
+// Project sharing operations — list members, remove members, manage roles, leave a project. Members are added by
 // the suite's invitation flow (firestore-invitations.ts), never here.
 
 import {
@@ -91,6 +91,73 @@ export async function removeProjectMember(
     return { success: false, error: (err as Error).message }
   }
 
+  return { success: true }
+}
+
+/**
+ * Why a Leave did not happen (A-01). One table for every SPERT app: the words after "You couldn't
+ * leave “name”: ". The first two are this function's own check, made on a fresh read inside the
+ * transaction; the rest come from the SDK's error code.
+ */
+export type LeaveRefusal = 'not-a-member' | 'owner' | 'permission-denied' | 'unavailable' | 'other'
+
+export const LEAVE_REASON_TEXT: Record<LeaveRefusal, string> = {
+  'not-a-member': 'you are no longer a member of it',
+  owner: 'you are its owner',
+  'permission-denied': 'the server refused it',
+  unavailable: 'the server could not be reached',
+  other: 'something went wrong',
+}
+
+export type LeaveResult = { success: true } | { success: false; reason: LeaveRefusal }
+
+/** This function's own refusal, thrown out of the transaction so that nothing is written. */
+class LeaveRefused extends Error {
+  constructor(readonly refusal: 'not-a-member' | 'owner') {
+    super(refusal)
+  }
+}
+
+function leaveRefusalOf(err: unknown): LeaveRefusal {
+  if (err instanceof LeaveRefused) return err.refusal
+  const code = typeof err === 'object' && err !== null ? (err as { code?: unknown }).code : undefined
+  return code === 'permission-denied' || code === 'unavailable' ? code : 'other'
+}
+
+/**
+ * Leave a project someone shared with you (A-01): remove your own entry from its `members`, and
+ * nothing else.
+ *
+ * A transaction, not a bare update: the document is read fresh, and the Leave is refused here when
+ * you are its `owner` FIELD (never a role in `members`: Forecaster keeps the owner out of the
+ * map, and an entry reading 'owner' makes nobody the owner) or when your uid is no longer a key
+ * of `members`. The write is exactly `{members.<uid>: deleteField()}`: the rule
+ * (spert-landing-page firestore.rules, the Leave statement under spertforecaster_projects)
+ * refuses a Leave that changes any other field.
+ *
+ * A transaction's write reaches this browser's cache only when it commits, so no listener sees
+ * the project leave before the server has agreed, and a refused Leave raises no rollback.
+ *
+ * Never throws: every failure comes back as a `reason` (LEAVE_REASON_TEXT).
+ */
+export async function leaveProject(uid: string, projectId: string): Promise<LeaveResult> {
+  if (!db) return { success: false, reason: 'other' }
+  const projectRef = doc(db, COLLECTIONS.projects, projectId)
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(projectRef)
+      if (!snap.exists()) throw new LeaveRefused('not-a-member')
+      const data = snap.data()
+      if (data.owner === uid) throw new LeaveRefused('owner')
+      const members: unknown = data.members
+      const isMember =
+        typeof members === 'object' && members !== null && !Array.isArray(members) && Object.prototype.hasOwnProperty.call(members, uid)
+      if (!isMember) throw new LeaveRefused('not-a-member')
+      tx.update(projectRef, { [`members.${uid}`]: deleteField() })
+    })
+  } catch (err) {
+    return { success: false, reason: leaveRefusalOf(err) }
+  }
   return { success: true }
 }
 

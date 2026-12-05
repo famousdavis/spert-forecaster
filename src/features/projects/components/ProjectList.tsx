@@ -52,6 +52,9 @@ interface ProjectListProps {
   accessOf: (projectId: string) => ProjectAccess
   /** Whether to offer Share for this project (the caller's rule: its owner, in a loaded cloud view). */
   canShare: (projectId: string) => boolean
+  /** Whether to offer Leave project for this project (A-01; the caller's rule). */
+  canLeave?: (projectId: string) => boolean
+  onLeave?: (projectId: string) => void
 }
 
 /**
@@ -78,6 +81,8 @@ export function ProjectList({
   onShare,
   accessOf,
   canShare,
+  canLeave,
+  onLeave,
 }: ProjectListProps) {
   // Ids for each tile's delete reason, by tile index: a project id may hold a
   // space, and aria-describedby is a space-separated list.
@@ -178,6 +183,8 @@ export function ProjectList({
             onUnarchive={onUnarchive}
             onViewHistory={onViewHistory}
             onShare={onShare}
+            showLeave={canLeave?.(project.id) ?? false}
+            onLeave={onLeave}
             onExport={onExport}
             onEdit={onEdit}
             onClone={onClone}

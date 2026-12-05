@@ -11,6 +11,7 @@ import type { ProjectColor } from '@/shared/lib/project-prefs'
 import { PencilIconButton } from '@/shared/components/PencilIconButton'
 import { TrashIconButton } from '@/shared/components/TrashIconButton'
 import { ExportIconButton } from '@/shared/components/ExportIconButton'
+import { LeaveIconButton } from '@/shared/components/LeaveIconButton'
 import { ShareIconButton } from '@/shared/components/ShareIconButton'
 import { CloneIconButton } from '@/shared/components/CloneIconButton'
 import { ArchiveIconButton } from '@/shared/components/ArchiveIconButton'
@@ -64,6 +65,9 @@ interface ProjectTileProps {
   onUnarchive: (project: Project) => void
   onViewHistory: (projectId: string) => void
   onShare?: (project: Project) => void
+  /** Offer Leave project (A-01): the caller's rule, a member who is not the owner, in a loaded cloud view. */
+  showLeave?: boolean
+  onLeave?: (id: string) => void
   onExport: (id: string) => void
   onEdit: (project: Project) => void
   onClone: (project: Project) => void
@@ -91,7 +95,8 @@ const borderClasses = (isDropTarget: boolean, archived: boolean) => {
 
 /**
  * One project's tile (v0.49.0, GanttApp's anatomy): the grip, the name, its access badge and
- * Delete in the first row; the meta lines; then the revealed row, Share (cloud owner) · Export ·
+ * Delete in the first row; the meta lines; then the revealed row, Share (cloud owner) · Leave (a
+ * cloud member who is not the owner, A-01) · Export ·
  * Edit · Clone · Archive · Tile color (v0.50.0, D4). Edit, Export and Clone are offered whatever
  * the access: Edit opens the project read only for a user who can only view it (OD-8). Archive,
  * Unarchive and Tile color are offered to everyone who sees the tile, for every role and access
@@ -123,6 +128,8 @@ export function ProjectTile({
   onUnarchive,
   onViewHistory,
   onShare,
+  showLeave = false,
+  onLeave,
   onExport,
   onEdit,
   onClone,
@@ -201,6 +208,9 @@ export function ProjectTile({
         <div className={cn(REVEAL, ABOVE_OPEN)}>
           {showShare && onShare && (
             <ShareIconButton onClick={() => onShare(project)} ariaLabel="Share project" title="Share project" />
+          )}
+          {showLeave && onLeave && (
+            <LeaveIconButton onClick={() => onLeave(project.id)} ariaLabel={`Leave project ${project.name}`} title="Leave project" />
           )}
           <ExportIconButton onClick={() => onExport(project.id)} ariaLabel={`Export ${project.name}`} title="Export project" />
           <PencilIconButton onClick={() => onEdit(project)} ariaLabel={`Edit ${project.name}`} title="Edit project" />

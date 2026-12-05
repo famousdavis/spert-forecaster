@@ -15,6 +15,7 @@ import { useProjectAccessOf } from '@/features/auth/hooks/useProjectAccess'
 import { blocksReplaceAll } from '@/shared/state/project-access'
 import { NOT_IN_CLOUD_LIST_NOTE } from '@/features/auth/lib/access-texts'
 import { ProjectList } from './ProjectList'
+import { LeaveProjectDialog } from './LeaveProjectDialog'
 import { ProjectForm } from './ProjectForm'
 import { ProjectDialog } from './ProjectDialog'
 import { ImportBanner } from './ImportBanner'
@@ -30,6 +31,7 @@ import { ProjectsEmptyState } from '@/shared/components/ProjectsEmptyState'
 import type { useImportState } from '../hooks/useImportState'
 import { useProjectDialog } from '../hooks/useProjectDialog'
 import { useProjectDelete } from '../hooks/useProjectDelete'
+import { useProjectLeave } from '../hooks/useProjectLeave'
 import { useProjectArchive } from '../hooks/useProjectArchive'
 import { useProjectTileActions } from '../hooks/useProjectTileActions'
 import { useImportFocusReturn } from '../hooks/useImportFocusReturn'
@@ -123,6 +125,7 @@ export function ProjectsTab({ onViewHistory, onLoadSample, importState }: Projec
     (projectId: string) => !!user && cloudDataLoaded && projectRoles[projectId] === 'owner',
     [user, cloudDataLoaded, projectRoles],
   )
+  const leave = useProjectLeave({ uid: user?.uid ?? null, shown: archive.shown, rootRef, newProjectRef })
 
   // The same helper serves "Export a backup" while the first cloud load is
   // outstanding (Brief 40), so the two can never drift apart.
@@ -260,6 +263,8 @@ export function ProjectsTab({ onViewHistory, onLoadSample, importState }: Projec
           onShare={setSharingProject}
           accessOf={accessOf}
           canShare={canShare}
+          canLeave={leave.canLeave}
+          onLeave={leave.request}
         />
 
         {/* Sharing panel */}
@@ -288,6 +293,8 @@ export function ProjectsTab({ onViewHistory, onLoadSample, importState }: Projec
           onCancel={deletion.cancel}
           variant="danger"
         />
+
+        <LeaveProjectDialog leave={leave} />
 
         <ConfirmDialog
           isOpen={replaceAllPending && importPreview !== null}
