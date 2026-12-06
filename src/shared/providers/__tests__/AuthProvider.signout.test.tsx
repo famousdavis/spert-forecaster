@@ -71,13 +71,15 @@ vi.mock('@/features/auth/lib/tos', () => ({
 
 vi.mock('@/shared/state/project-store', () => ({
   useProjectStore: {
-    getState: () => ({ clearProjectsOnSignOut: hoisted.clearProjectsOnSignOut }),
+    // Cloud mode, labelled with the signed-in account: the sign-out clears the
+    // projects. Local-mode sign-out is AuthProvider.local-signout.test.tsx.
+    getState: () => ({ clearProjectsOnSignOut: hoisted.clearProjectsOnSignOut, cloudAccountId: 'u1' }),
   },
 }))
 
 vi.mock('@/shared/state/storage-mode-store', () => ({
   useStorageModeStore: {
-    getState: () => ({ setMode: hoisted.setMode }),
+    getState: () => ({ mode: 'cloud', setMode: hoisted.setMode }),
   },
 }))
 

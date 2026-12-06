@@ -68,11 +68,12 @@ vi.mock('@/shared/firebase/profileWrites', () => ({
 }))
 
 vi.mock('@/shared/state/project-store', () => ({
-  useProjectStore: { getState: () => ({ clearProjectsOnSignOut: hoisted.clearProjectsOnSignOut }) },
+  // Cloud mode, labelled with the signed-in account: the sign-out clears the projects.
+  useProjectStore: { getState: () => ({ clearProjectsOnSignOut: hoisted.clearProjectsOnSignOut, cloudAccountId: 'u1' }) },
 }))
 
 vi.mock('@/shared/state/storage-mode-store', () => ({
-  useStorageModeStore: { getState: () => ({ setMode: vi.fn() }) },
+  useStorageModeStore: { getState: () => ({ mode: 'cloud', setMode: vi.fn() }) },
 }))
 
 vi.mock('@/shared/lib/simulation-generation', () => ({

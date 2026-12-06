@@ -58,7 +58,16 @@ const INVITE_SESSION_KEY = 'spert_invite_token'
 function performSignOutCleanup(): void {
   bumpSimulationGeneration()                              // G1 — discard in-flight simulations
   cancelPendingSaves()                                    // E1 — cancel queued Firestore writes
-  useProjectStore.getState().clearProjectsOnSignOut()     // zero in-memory project state
+  // Sign-out clears the account's projects from this browser, never the
+  // browser's own. The store holds account data in cloud mode (including before
+  // the first cloud load, when it holds what was just uploaded) and whenever it
+  // is labelled as an account's cloud view (cloudAccountId, Brief 39). In local
+  // mode with no label the projects, sprints and change log are the browser's
+  // own and stay. Both are read BEFORE the mode is reset to local below.
+  const projectStore = useProjectStore.getState()
+  if (useStorageModeStore.getState().mode === 'cloud' || projectStore.cloudAccountId !== '') {
+    projectStore.clearProjectsOnSignOut()
+  }
   useSettingsStore.getState().clearSettingsOnSignOut()    // F2/F3 — clear attribution fields
   useStorageModeStore.getState().setMode('local')         // reset storage mode for next session
   // Drop any pending invite token (sessionStorage) so the next user on this
