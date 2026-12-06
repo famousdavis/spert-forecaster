@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.55.1 - 2026-12-05
+
+Signing out no longer deletes the projects you keep in this browser. Before, if you used local storage while signed in, signing out emptied your project list.
+
+### Fixed
+- **Signing out no longer deletes the projects stored in this browser.** If you were signed in but kept your projects in this browser (local storage), signing out emptied your project list, and nothing warned you first. It happened whether you chose Sign out yourself, the app signed you out to ask you to accept updated Terms of Service, or your sign-in ended without you signing out here. Your local projects and their sprints now stay where they are when you sign out. In cloud storage nothing changes: signing out still removes your account's projects from this browser, and they stay in the cloud.
+
+### Notes
+- No change to cloud storage, to the security rules or to any server. Switching from cloud storage to local storage still starts you with an empty list, after the warning it has always shown.
+
+### Internal
+- **`performSignOutCleanup`** (`AuthProvider.tsx`) calls `clearProjectsOnSignOut` only when the storage mode is cloud or the store is labelled as an account's cloud view (`cloudAccountId`), read before the mode is reset to local. In local mode with no label, the projects, sprints and change log are left as they are. The rest of the sign-out cleanup is unchanged. **Tests.** `AuthProvider.local-signout.test.tsx` (6) drives all three sign-out paths over the real project and storage-mode stores and reads `spert-data`: in local mode the projects survive in memory and on disk; in cloud mode, before the first cloud load, and with an account label they are cleared. The three local-mode tests fail on v0.55.0. With the mode check removed 1 fails, with the account check removed 1 fails. Tests: 3,655 in 211 files, up from 3,649 in 210.
+
 ## v0.55.0 - 2026-12-05
 
 Forecaster now counts page visits with Vercel Web Analytics, as Privacy Policy 1.5 §2.8 describes.
