@@ -367,7 +367,7 @@ describe('D31: Archive, Unarchive and Tile color for every role and access state
     ['cloud editor', 'cloud', { A: 'editor', B: 'editor' }],
     ['cloud viewer', 'cloud', { A: 'viewer', B: 'viewer' }],
     ['not in cloud', 'cloud', { A: 'not-in-cloud', B: 'not-in-cloud' }],
-  ] as const)('%s: all three render and change this person\'s settings; Delete stays as it is', (_label, mode, roles) => {
+  ] as const)('%s: all three render and change this person\'s settings; Delete (or Leave) stays as it is', (_label, mode, roles) => {
     mockUser.current = mode === 'cloud' ? { uid: 'u1' } : null
     renderTab([project('A'), project('B')], { B: { archived: true } }, { mode, roles: roles as Record<string, ProjectAccess> })
     fireEvent.click(filter()!)
@@ -381,9 +381,15 @@ describe('D31: Archive, Unarchive and Tile color for every role and access state
     fireEvent.click(colorButton)
     fireEvent.click(screen.getByRole('radio', { name: 'Pink' }))
     expect(prefs().A).toEqual({ color: 'pink', archived: true })
-    const del = Array.from(tileOf('A').querySelectorAll('button')).find((b) => b.getAttribute('aria-label') === 'Delete A') as HTMLButtonElement
+    // Delete's slot is untouched by the three: Delete for the owner (and locally), Delete disabled
+    // for not-in-cloud, and Leave in its place for an editor or a viewer (v0.54.12).
+    const slot = Array.from(tileOf('A').querySelectorAll('button'))
+      .filter((b) => /^(Delete|Leave) A$/.test(b.getAttribute('aria-label') ?? ''))
+      .map((b) => [b.getAttribute('aria-label'), (b as HTMLButtonElement).disabled])
     const roleA = (roles as Record<string, ProjectAccess>).A
-    expect(del.disabled).toBe(roleA === 'viewer' || roleA === 'not-in-cloud' || roleA === 'editor')
+    expect(slot).toEqual(
+      roleA === 'editor' || roleA === 'viewer' ? [['Leave A', false]] : [['Delete A', roleA === 'not-in-cloud']],
+    )
   })
 })
 
