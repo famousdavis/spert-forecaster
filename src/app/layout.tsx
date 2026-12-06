@@ -9,6 +9,7 @@ import { StorageProvider } from '@/shared/providers/StorageProvider'
 import { AppShell } from '@/shell'
 import { ErrorBoundary } from '@/shared/components/ErrorBoundary'
 import { AppCrashScreen } from '@/shell/components/AppCrashScreen'
+import { SiteAnalytics } from '@/shell/components/SiteAnalytics'
 import './globals.css'
 
 const geistSans = Geist({
@@ -70,6 +71,9 @@ export default function RootLayout({
               <AppShell>{children}</AppShell>
             </StorageProvider>
           </AuthProvider>
+          {/* v0.55.0: Vercel Web Analytics, through the wrapper that strips the query string and identifiers
+              (Privacy Policy 1.5 §2.8). Never mount the SDK's component directly. */}
+          <SiteAnalytics />
         </ErrorBoundary>
       </body>
     </html>
