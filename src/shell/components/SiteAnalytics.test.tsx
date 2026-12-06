@@ -10,12 +10,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const nav = vi.hoisted(() => ({ pathname: '/' as string | null }))
 vi.mock('next/navigation', () => ({ usePathname: () => nav.pathname }))
 vi.mock('@vercel/analytics/next', () => ({
-  Analytics: ({ beforeSend }: { beforeSend: unknown }) => (
-    <span data-testid="vercel-analytics" data-has-before-send={String(typeof beforeSend === 'function')} />
+  Analytics: ({ beforeSend, route, path }: { beforeSend: unknown; route: string; path: string }) => (
+    <span
+      data-testid="vercel-analytics"
+      data-has-before-send={String(typeof beforeSend === 'function')}
+      data-route={route}
+      data-path={path}
+    />
   ),
 }))
 
-import { beforeSend, isKnownRoute, redactPath, redactUrl, SiteAnalytics } from './SiteAnalytics'
+import { beforeSend, redactPath, redactUrl, SiteAnalytics } from './SiteAnalytics'
 
 /*
  * Privacy Policy 1.5 §2.8: a page address reaches Vercel with any query string or project identifier removed.
@@ -61,18 +66,13 @@ describe('redactUrl: every address that carries an identifier', () => {
   })
 })
 
-describe('redactPath and isKnownRoute', () => {
+describe('redactPath', () => {
   it('normalises a trailing slash on a known route', () => {
     expect(redactPath('/changelog/')).toBe('/changelog')
-    expect(isKnownRoute('/changelog/')).toBe(true)
   })
 
-  it('knows exactly the two routes', () => {
-    expect(isKnownRoute('/')).toBe(true)
-    expect(isKnownRoute('/changelog')).toBe(true)
-    expect(isKnownRoute('/changelog/abc')).toBe(false)
-    expect(isKnownRoute('/abc')).toBe(false)
-    expect(isKnownRoute('/Changelog')).toBe(false)
+  it('is case-sensitive, as the routes are', () => {
+    expect(redactPath('/Changelog')).toBe('/[id]')
   })
 })
 
@@ -94,16 +94,17 @@ describe('SiteAnalytics', () => {
     nav.pathname = '/'
   })
 
-  it.each(['/', '/changelog'])('mounts the SDK with beforeSend on %s', (path) => {
+  it.each([
+    ['/', '/'],
+    ['/changelog', '/changelog'],
+    ['/Xk3pQ9wLm2Rt7Yv1Zb8N', '/[id]'],
+    ['/changelog/Xk3pQ9wLm2Rt7Yv1Zb8N', '/changelog/[id]'],
+  ])('on %s mounts the SDK with beforeSend and the route and path %s', (path, expected) => {
     nav.pathname = path
-    const { getByTestId } = render(<SiteAnalytics />)
-    expect(getByTestId('vercel-analytics').dataset.hasBeforeSend).toBe('true')
-  })
-
-  it('renders nothing on an address no route matches (the SDK would send the raw path as its route)', () => {
-    nav.pathname = '/Xk3pQ9wLm2Rt7Yv1Zb8N'
-    const { queryByTestId } = render(<SiteAnalytics />)
-    expect(queryByTestId('vercel-analytics')).toBeNull()
+    const el = render(<SiteAnalytics />).getByTestId('vercel-analytics')
+    expect(el.dataset.hasBeforeSend).toBe('true')
+    expect(el.dataset.route).toBe(expected)
+    expect(el.dataset.path).toBe(expected)
   })
 })
 

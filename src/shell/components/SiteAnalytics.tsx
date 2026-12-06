@@ -4,6 +4,7 @@
 
 'use client'
 
+import type { ComponentProps, ComponentType } from 'react'
 import { usePathname } from 'next/navigation'
 import { Analytics, type BeforeSendEvent } from '@vercel/analytics/next'
 
@@ -33,12 +34,6 @@ export function redactPath(pathname: string): string {
   return '/' + kept.join('/')
 }
 
-/** True when the path is exactly one of the app's routes (a trailing slash aside). */
-export function isKnownRoute(pathname: string): boolean {
-  const segments = pathname.split('/').filter(Boolean)
-  return KNOWN_ROUTES.some((route) => route.length === segments.length && route.every((s, i) => s === segments[i]))
-}
-
 /** The address with no query string, no fragment, and no identifier in its path. */
 export function redactUrl(raw: string): string {
   let url: URL
@@ -60,12 +55,17 @@ export function beforeSend(event: BeforeSendEvent): BeforeSendEvent {
 }
 
 /**
- * Mounted once, by the root layout. On an address no route matches (the not-found page) it renders nothing: the
- * SDK also sends the route pattern (`dp`), which beforeSend cannot touch, and on an unmatched address that pattern
- * is the raw path.
+ * The Next SDK sends a route pattern (`dp`) and a path besides the address, computed from `usePathname()` and
+ * `useParams()`; `beforeSend` never sees them. With no dynamic segment to match, the route is the raw path, so an
+ * address no route matches would reach Vercel unredacted. Both are passed here, redacted; the SDK spreads its props
+ * after its own computed values, so these win. Its published type leaves them out, hence the cast.
  */
+const NextAnalytics = Analytics as ComponentType<
+  ComponentProps<typeof Analytics> & { route?: string | null; path?: string | null }
+>
+
+/** Mounted once, by the root layout. */
 export function SiteAnalytics() {
-  const pathname = usePathname()
-  if (!isKnownRoute(pathname ?? '')) return null
-  return <Analytics beforeSend={beforeSend} />
+  const redacted = redactPath(usePathname() ?? '/')
+  return <NextAnalytics beforeSend={beforeSend} route={redacted} path={redacted} />
 }
