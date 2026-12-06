@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.55.0 - 2026-12-05
+
+Forecaster now counts page visits with Vercel Web Analytics, as Privacy Policy 1.5 §2.8 describes.
+
+### Added
+- **Page visits are counted with Vercel Web Analytics, as Privacy Policy 1.5 §2.8 describes.** When you open Forecaster or its What's new page, the page's address is sent to Vercel, which hosts the app, so the SPERT® Suite can see which apps people open. The address is sent without its query string or any identifier: an invitation link's token and the exchange ID of a hand-over from SPERT® Story Map are removed, and any part of an address the app does not know is replaced by `[id]`. No cookies are set. The totals are not linked to your account or your projects, and nothing about your projects, sprints or forecasts is sent.
+
+### Notes
+- No change to how your projects are stored, to the security rules or to any server. You are not asked to accept the Terms of Service or the Privacy Policy again.
+
+### Internal
+- **`SiteAnalytics`** (`src/shell/components/SiteAnalytics.tsx`) mounts `@vercel/analytics/next`'s `Analytics` with a `beforeSend` that applies to every event type and never returns null: it drops the query string and the fragment, keeps the two routes (`/`, `/changelog`), and replaces every other path segment with `[id]`. The SDK also sends a route pattern and a path, computed from `usePathname()` and `useParams()`, which `beforeSend` never sees; with no dynamic segment to match, that route is the raw path. So the wrapper passes both, redacted the same way, as `route` and `path`, which the SDK spreads over its own. The root layout mounts it once; `@vercel/analytics` is imported nowhere else.
+- **Dependency**: `@vercel/analytics` 2.0.1, pinned exactly (published 2026-03-12). The lockfile gains that one package and nothing else moved. The SDK's script and its requests are same-origin (`/_vercel/insights/`), so the production Content Security Policy is unchanged.
+- **Tests.** `SiteAnalytics.test.tsx` (21): every address shape that carries an identifier (`?invite=`, `?crosslink=storymap&xid=`, on `/` and `/changelog`, and unknown paths with an ID in them) with a query and a fragment goes in and the redacted address comes out; the two routes and the root are unchanged; custom events are redacted too; the wrapper passes the redacted route and path; and a source check that the layout mounts the wrapper and nothing else imports the SDK. `SiteAnalytics.sdk.test.tsx` (5) mounts the wrapper over the real SDK at ID-bearing addresses and reads the page view it queues: route and path are redacted, and the ID appears nowhere in the queue. With the query stripping removed 10 fail; with the path redaction removed 5 fail; with the raw pathname passed as route and path 3 fail. Tests: 3,649 in 210 files, up from 3,623 in 208.
+
 ## v0.54.12 - 2026-12-05
 
 Leave is now on the project's tile, where Delete is for its owner. Before, it was in the row of buttons that appears only when you point at the tile, and the tile still showed a greyed-out Delete you could not use.
