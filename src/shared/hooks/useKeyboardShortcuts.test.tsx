@@ -25,7 +25,7 @@ import { useKeyboardShortcuts, type KeyboardShortcut } from './useKeyboardShortc
 import { isModalSurfaceOpen, modalSurfaceProps } from '@/shared/lib/modal-surface'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { KeyboardShortcutsHelp } from '@/shared/components/KeyboardShortcutsHelp'
-import { ConsentModal } from '@/features/auth/components/ConsentModal'
+import { TermsDialog as ConsentModal } from '@/features/account/components/TermsDialog'
 import { ConnectAiConsentModal } from '@/features/connect-ai/components/ConnectAiConsentModal'
 import { ConnectAiPanel } from '@/features/connect-ai/components/ConnectAiPanel'
 import { ProjectDialog } from '@/features/projects/components/ProjectDialog'

@@ -8,9 +8,9 @@
 // v0.50.10): the redirect flow reads its result through a hidden iframe on the
 // authDomain (spert-suite.firebaseapp.com), a different site from the app, and
 // browsers that partition third-party storage give that iframe an empty storage
-// area. The user came back signed out, with no error. Every popup error now
-// reaches the caller: SignInButtons asks the person to allow pop-ups for auth/popup-blocked
-// and stays silent for a closed or superseded popup (see sign-in-errors.ts).
+// area. The user came back signed out, with no error. Every popup error reaches the caller,
+// which shows the account module's `signInErrorMessage` for it (ACCOUNT-CONTRACT §6.3,
+// `features/account/hooks/useSignIn.ts`).
 
 import {
   GoogleAuthProvider,

@@ -22,7 +22,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: vi.fn() }),
 }))
 vi.mock('@/shared/providers/AuthProvider', () => ({
-  useAuth: () => ({ user: null, isFirebaseAvailable: true, isLoading: false, signInWithGoogle: vi.fn(), signInWithMicrosoft: vi.fn() }),
+  useAuth: () => ({ user: null, isFirebaseAvailable: true, isLoading: false, signIn: vi.fn(), signingIn: null }),
 }))
 vi.mock('@/shared/state/project-store', () => ({
   useProjectStore: { getState: () => ({ projects: [] }) },
@@ -85,7 +85,7 @@ describe('InvitationBanner hydrates without a mismatch when the page opens with 
     })
 
     await waitFor(() => expect(container.querySelector('.sf-notice')?.className).toBe('sf-notice sf-notice--info relative'))
-    expect(container.textContent).toContain("You've been invited to collaborate on a project.")
+    expect(container.textContent).toContain("You've been invited to a SPERT® Forecaster project.")
     expect(onRecoverableError).not.toHaveBeenCalled()
     expect(consoleError.mock.calls.filter((c) => /hydrat/i.test(String(c[0])))).toEqual([])
   })

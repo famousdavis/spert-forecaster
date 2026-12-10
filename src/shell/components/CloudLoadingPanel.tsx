@@ -5,93 +5,41 @@
 'use client'
 
 import type { TabId } from './TabNavigation'
+import { RestoreTimeoutBody, UnreachableBody, WAIT_BOX } from '@/features/account/components/AccountBody'
 
-// The tabs that show or edit project data. Settings and About stay usable while
-// the cloud loads: Settings holds sign-out and the storage mode.
+// The tabs that show or edit project data. Settings and About stay usable while the account restores or loads.
 export const PROJECT_DATA_TABS: ReadonlySet<TabId> = new Set<TabId>(['projects', 'sprint-history', 'forecast'])
 
-// ACCT26: when the tabs wait is `awaitsAccount` (src/features/account/lib/session-store.ts), keyed by the session.
-
+// When the tabs wait is `awaitsAccount` (src/features/account/lib/session-store.ts), keyed by the session.
 
 // Owner-approved wording (Brief 40). Change it only with the owner.
 export const PANEL_TEXT = {
   loading: 'Loading your projects from the cloud…',
-  waitingLead: 'Waiting for the cloud.',
-  waitingBody: 'Your projects will appear here once the connection is back; you can keep this tab open.',
-  errorLead: "Your projects couldn't be loaded from the cloud.",
-  refusedReason: "The cloud refused this account's request.",
-  otherReason: (code: string) => `Something went wrong while reading them (${code}).`,
-  notAffected: 'Your projects in the cloud are not affected.',
-  contactBefore: 'If this keeps happening, tell us through the contact form at ',
-  contactLink: 'spertsuite.com/contact',
-  contactAfter: '.',
-  tryAgain: 'Try again',
-  exportBackup: 'Export a backup',
 } as const
 
-const CONTACT_URL = 'https://spertsuite.com/contact'
-const REFUSED_CODES: ReadonlySet<string> = new Set(['permission-denied', 'unauthenticated'])
-
-/** The error panel's reason sentence for a failed first load's code. */
-export function errorReason(code: string): string {
-  return REFUSED_CODES.has(code) ? PANEL_TEXT.refusedReason : PANEL_TEXT.otherReason(code)
-}
+/** What the waiting body shows: the loading line, §9.1's restore timeout, or §9.4's unreachable account. */
+export type AccountWait = 'loading' | 'timeout' | 'unreachable'
 
 interface CloudLoadingPanelProps {
-  /** A transient failure: the load is being retried. */
-  retrying: boolean
-  /** Any other failure, waiting for Try again. Wins over `retrying`. */
-  error: { code: string } | null
-  onTryAgain: () => void
-  onExportBackup: () => void
+  wait: AccountWait
+  /** §9.4's "Try again": wakes the account's first-load retry at once (it also retries by itself). */
+  onRetryLoad: () => void
+  /** §9.1's "Try again": the restore's wait starts again. */
+  onRetryRestore: () => void
+  /** §9.1's "Continue without signing in". */
+  onContinue: () => void
 }
 
-const buttonClass =
-  'px-3 py-1.5 text-sm font-medium rounded border border-spert-border dark:border-gray-600 bg-white dark:bg-gray-700 text-spert-text dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors cursor-pointer'
-
 /**
- * Shown in place of the Projects, Sprint History and Forecast tabs while cloud
- * mode is on and the first cloud load has not yet succeeded (Brief 40). Until
- * then this browser holds only its own last copy, which may be stale, and an
- * edit made to it would be written over newer work. During an attempt started
- * by Try again the panel keeps its wording; a press while an attempt is in
- * flight does nothing.
+ * The project tabs' body while the account restores (§9.1, I10) or, signed in, until its first load succeeds (§9.4,
+ * I11): the frame's loading state (FRAME §7, "Loading"), never this browser's projects and never an empty list.
  */
-export function CloudLoadingPanel({ retrying, error, onTryAgain, onExportBackup }: CloudLoadingPanelProps) {
-  const failed = error !== null || retrying
+export function CloudLoadingPanel({ wait, onRetryLoad, onRetryRestore, onContinue }: CloudLoadingPanelProps) {
+  if (wait === 'timeout') return <RestoreTimeoutBody onTryAgain={onRetryRestore} onContinue={onContinue} />
+  if (wait === 'unreachable') return <UnreachableBody onTryAgain={onRetryLoad} />
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="mx-auto mt-12 max-w-md rounded-lg border border-gray-200 dark:border-gray-700 p-6 text-center text-gray-600 dark:text-gray-300"
-    >
-      {error !== null && (
-        <p data-testid="cloud-load-message">
-          <strong className="font-medium text-gray-800 dark:text-gray-100">{PANEL_TEXT.errorLead}</strong>{' '}
-          {errorReason(error.code)} {PANEL_TEXT.notAffected} {PANEL_TEXT.contactBefore}
-          <a href={CONTACT_URL} target="_blank" rel="noopener noreferrer" className="underline text-spert-blue dark:text-blue-400">
-            {PANEL_TEXT.contactLink}
-          </a>
-          {PANEL_TEXT.contactAfter}
-        </p>
-      )}
-      {error === null && retrying && (
-        <p data-testid="cloud-load-message">
-          <strong className="font-medium text-gray-800 dark:text-gray-100">{PANEL_TEXT.waitingLead}</strong>{' '}
-          {PANEL_TEXT.waitingBody}
-        </p>
-      )}
-      {!failed && <p data-testid="cloud-load-message">{PANEL_TEXT.loading}</p>}
-      {failed && (
-        <div className="mt-4 flex flex-wrap justify-center gap-3">
-          <button type="button" onClick={onTryAgain} className={buttonClass}>
-            {PANEL_TEXT.tryAgain}
-          </button>
-          <button type="button" onClick={onExportBackup} className={buttonClass}>
-            {PANEL_TEXT.exportBackup}
-          </button>
-        </div>
-      )}
+    <div role="status" aria-live="polite" className={WAIT_BOX}>
+      <p data-testid="cloud-load-message">{PANEL_TEXT.loading}</p>
     </div>
   )
 }

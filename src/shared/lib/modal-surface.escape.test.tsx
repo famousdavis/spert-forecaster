@@ -23,7 +23,7 @@ import type { ReactElement } from 'react'
 import { KeyboardShortcutsHelp } from '@/shared/components/KeyboardShortcutsHelp'
 import { ConnectAiPanel } from '@/features/connect-ai/components/ConnectAiPanel'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
-import { ConsentModal } from '@/features/auth/components/ConsentModal'
+import { TermsDialog as ConsentModal } from '@/features/account/components/TermsDialog'
 
 const SURFACES: Array<{ name: string; el: (onClose: () => void) => ReactElement }> = [
   {

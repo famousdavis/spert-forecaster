@@ -14,12 +14,13 @@ import { exportWorkspaceBackup } from '@/features/projects/lib/export-backup'
 const noop = () => {}
 
 /**
- * The Projects heading row while cloud mode waits for its first load (Brief 40, R2), when the CloudLoadingPanel stands
- * in for ProjectsTab's body. Contract §7 ("Loading"): the frame and the heading row render at full geometry and only
- * the body waits, and the toolbar's four buttons keep their fixed places (Nov 8: never hidden, disabled instead).
+ * The Projects heading row while the account restores or loads (ACCT26 §9.1, §9.4; Brief 40, R2 before), when the
+ * CloudLoadingPanel stands in for ProjectsTab's body. Contract §7 ("Loading"): the frame and the heading row render at
+ * full geometry and only the body waits, and the toolbar's four buttons keep their fixed places (Nov 8: never hidden,
+ * disabled instead).
  *
- * The gates: Export All as always (disabled with no projects; it is a read, the same helper as the panel's
- * "Export a backup"); Import as always while the cloud is pending (disabled). Load Sample and New Project are
+ * The gates: Export All as always (disabled with no projects; it is a read); Import as always while the account is
+ * pending (disabled). Load Sample and New Project are
  * disabled too: until v0.52.0 the whole toolbar was absent here, and either one would write a project into a copy
  * that may be stale, which the first-load wait exists to prevent.
  */

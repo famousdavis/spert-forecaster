@@ -24,7 +24,7 @@ vi.mock('@/features/auth/hooks/useInvitationLanding', () => ({
     dismiss: vi.fn(),
   }),
 }))
-vi.mock('@/shared/providers/AuthProvider', () => ({ useAuth: () => ({ user: null, isFirebaseAvailable: true, signInWithGoogle: vi.fn(), signInWithMicrosoft: vi.fn() }) }))
+vi.mock('@/shared/providers/AuthProvider', () => ({ useAuth: () => ({ user: null, isFirebaseAvailable: true, signIn: vi.fn(), signingIn: null }) }))
 vi.mock('@/features/connect-ai/lib/ai-session-teardown', () => ({
   getPendingAiTeardownSessionId: () => H.pending,
   retryPendingAiTeardown: vi.fn().mockResolvedValue(false),
@@ -72,10 +72,10 @@ describe('the app-wide notices are the frame’s notices', () => {
     const { container } = mount()
     const root = noticeRoot(container)
     expect(root.className).toBe(cls)
-    // Nothing inside carries a colour of its own either, except the invitation's "✕" and its sign-in block (the shared
-    // SignInButtons, buttons and hint line, keep their own look; the hint's light 4.46 : 1 is listed, pre-existing).
+    // Nothing inside carries a colour of its own either, except the invitation's "✕" and its sign-in block (ACCT26: the
+    // shared SignInChoices, buttons, note and error, keep their own look, as the Account dialog's).
     const coloured = [...root.querySelectorAll<HTMLElement>('[class]')]
-      .filter((e) => !e.closest('button') && !e.parentElement?.querySelector(':scope > button[title^="Sign in"]'))
+      .filter((e) => !e.closest('button') && !e.closest('[data-account-sign-in]'))
       .flatMap((e) => e.className.split(/\s+/))
       .filter((c) => /(^|:)(text|bg|border)-(?!xs$|sm$)/.test(c))
     expect(coloured).toEqual([])

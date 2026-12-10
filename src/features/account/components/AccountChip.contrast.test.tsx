@@ -25,10 +25,11 @@ const H = vi.hoisted(() => ({
   user: null as { uid: string; email: string; displayName: string } | null,
   mode: 'local' as 'local' | 'cloud',
 }))
-// ACCT26: the chip reads the settled session; a signed-in user is the account (no local-signed-in state).
-vi.mock('@/shared/providers/AuthProvider', () => ({ useAuth: () => ({ user: H.user, status: H.user && H.mode === 'cloud' ? 'signedIn' : 'signedOut' }) }))
+// ACCT26: the chip reads the settled session (the session store) and the AuthProvider's user.
+vi.mock('@/shared/providers/AuthProvider', () => ({ useAuth: () => ({ user: H.user }) }))
 
-import { UserMenu } from './UserMenu'
+import { AccountChip } from './AccountChip'
+import { resetSessionForTests } from '../lib/session-store'
 import { CONNECT_AI_AT_REST } from '@/features/connect-ai/components/ConnectAiLauncher'
 
 afterEach(() => cleanup())
@@ -39,7 +40,8 @@ const THEMES: Theme[] = ['light', 'dark']
 function renderChip(user: typeof SIGNED_IN | null, mode: 'local' | 'cloud') {
   H.user = user
   H.mode = mode
-  render(<UserMenu onRequestOpen={() => {}} />)
+  resetSessionForTests(user && mode === 'cloud' ? 'signedIn' : 'signedOut', user?.uid ?? null)
+  render(<AccountChip onOpen={() => {}} />)
   const chip = screen.getByRole('button')
   return { chip, state: chip.querySelector(':scope > .sf-chip-state')!, act: chip.querySelector(':scope > .sf-chip-act')! }
 }
@@ -61,7 +63,7 @@ const STATES = [
 describe('the account chip is the frame’s chip', () => {
   it.each(STATES)('%s: .sf-chip with its hook, a state segment and an action segment, and no colour of its own', (_s, user, mode) => {
     const { chip, state, act } = renderChip(user, mode)
-    expect([chip.className, chip.getAttribute('data-sf'), !!state, !!act]).toEqual(['sf-chip', 'chip', true, true])
+    expect([chip.className, chip.getAttribute('data-sf'), chip.getAttribute('data-sf-account'), !!state, !!act]).toEqual(['sf-chip', 'chip', '1', true, true])
     // No inline style anywhere in the chip except the avatar's fill (its white initial measures 4.55 : 1).
     const styled = [...chip.querySelectorAll<HTMLElement>('[style]')].map((e) => e.getAttribute('style'))
     expect(styled).toEqual(user ? ['background-color: rgb(0, 112, 243);'] : [])

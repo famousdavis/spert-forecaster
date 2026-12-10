@@ -25,9 +25,9 @@ const APP_TABS: readonly Tab[] = [
   { id: 'about', label: 'About' },
 ]
 
-// This app's page in the SPERT® Suite Help Center. Module-local, like CONTACT_URL in
-// CloudLoadingPanel.tsx: the link below is its only consumer. Deliberately not exported, so
-// the tests compare the address as a literal and a wrong address here cannot satisfy them.
+// This app's page in the SPERT® Suite Help Center. Module-local: the link below is its only
+// consumer. Deliberately not exported, so the tests compare the address as a literal and a
+// wrong address here cannot satisfy them.
 const HELP_CENTER_URL = 'https://spertsuite.com/help/forecaster'
 
 interface TabNavigationProps {

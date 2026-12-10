@@ -20,7 +20,8 @@ vi.mock('@/features/projects/lib/export-backup', () => ({ exportWorkspaceBackup:
 
 import { ConfirmDialog } from './ConfirmDialog'
 import { KeyboardShortcutsHelp } from './KeyboardShortcutsHelp'
-import { ConsentModal } from '@/features/auth/components/ConsentModal'
+import { TermsDialog as ConsentModal } from '@/features/account/components/TermsDialog'
+import { AccountDialog } from '@/features/account/components/AccountDialog'
 import { ConnectAiPanel } from '@/features/connect-ai/components/ConnectAiPanel'
 import { ConnectAiConsentModal } from '@/features/connect-ai/components/ConnectAiConsentModal'
 import { ProjectDialog } from '@/features/projects/components/ProjectDialog'
@@ -33,6 +34,7 @@ const SESSION = { sessionActive: false, aiConnected: false, consentRead: false, 
 const DIALOGS: [string, (open: boolean) => React.ReactElement | null][] = [
   ['ConfirmDialog', (o) => <ConfirmDialog isOpen={o} title="Delete" message="Sure?" onConfirm={noop} onCancel={noop} />],
   ['ConsentModal', (o) => (o ? <ConsentModal onAccept={noop} onCancel={noop} /> : null)],
+  ['AccountDialog', (o) => <AccountDialog open={o} onClose={noop} returnFocusTo={() => null} />],
   ['ConnectAiPanel', (o) => <ConnectAiPanel open={o} onClose={noop} sessionState={SESSION} onChangePermissions={async () => true} onDisconnect={async () => {}} />],
   ['ProjectDialog', (o) => (o ? <ProjectDialog identity="new" title="New Project" readOnly={false} onCancel={noop} returnFocusTo={() => null}><input /></ProjectDialog> : null)],
   ['KeyboardShortcutsHelp', (o) => <KeyboardShortcutsHelp isOpen={o} onClose={noop} shortcuts={[]} />],
@@ -75,10 +77,10 @@ describe('the census', () => {
   const source = files(SRC).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
   const rel = (f: string) => relative(SRC, f)
 
-  it('the six files with a fixed overlay dialog (ACCT26 removed the Cloud Storage modal) all take the lock, and no other file does', () => {
-    const overlays = source.filter((f) => /fixed inset-0|\bOVERLAY\b/.test(readFileSync(f, 'utf8')) && !f.endsWith('dashboard-styles.ts')).map(rel).sort()
+  it('the seven files with a fixed overlay dialog (ACCT26: the Account and Terms dialogs replaced Cloud Storage and the consent modal) all take the lock, and no other file does', () => {
+    const overlays = source.filter((f) => /fixed inset-0|\bOVERLAY\b/.test(readFileSync(f, 'utf8')) && !f.endsWith('dashboard-styles.ts') && !rel(f).endsWith(join('account', 'components', 'styles.ts'))).map(rel).sort()
     const lockers = source.filter((f) => /useScrollLock\(/.test(readFileSync(f, 'utf8')) && !f.endsWith('useScrollLock.ts')).map(rel).sort()
-    expect(overlays).toHaveLength(6)
+    expect(overlays).toHaveLength(7)
     expect(lockers).toEqual(overlays)
   })
 

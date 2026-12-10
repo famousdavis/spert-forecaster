@@ -33,11 +33,13 @@ import { AiTeardownBanner } from '@/features/connect-ai/components/AiTeardownBan
 // only `ProjectsTab`. The precedent is two lines above; no lint rule enforces either choice.
 import { useImportState } from '@/features/projects/hooks/useImportState'
 import { useCrosslinkReceiver } from '@/features/projects/hooks/useCrosslinkReceiver'
-import { exportWorkspaceBackup } from '@/features/projects/lib/export-backup'
 import { loadSampleProject } from '@/features/projects/lib/sample-project'
-import { AccountDialogSlot } from '@/features/account/components/AccountDialogSlot'
-import { CloudLoadingPanel, PROJECT_DATA_TABS } from './CloudLoadingPanel'
+import { AccountDialog } from '@/features/account/components/AccountDialog'
+import { AccountAnnouncer } from '@/features/account/components/AccountAnnouncer'
+import { CandidatesLine, MovedLineNotice, SignOutNotice } from '@/features/account/components/AccountNotices'
+import { CloudLoadingPanel, PROJECT_DATA_TABS, type AccountWait } from './CloudLoadingPanel'
 import { accountLoadOf, awaitsAccount, useAccountStatus } from '@/features/account/lib/session-store'
+import { useAuth } from '@/shared/providers/AuthProvider'
 import { setGoHome } from '@/features/account/lib/navigation'
 import { ProjectsLoadingHeading } from './ProjectsLoadingHeading'
 import { projectViewHeading } from './screen-heading'
@@ -61,10 +63,10 @@ export function AppShell({ children }: { children?: ReactNode }) {
   const onTabsRoute = pathname === '/' || pathname === null
   const [activeTab, setActiveTab] = useState<TabId>('projects')
   const [isShortcutsHelpOpen, setIsShortcutsHelpOpen] = useState(false)
-  // ACCT26: the Account dialog (the next step) opens from the chip; this flag is its hook-up.
+  // ACCT26 (§4, §5): the chip opens the Account dialog, and focus goes back to the chip when it closes.
   const [accountDialogOpen, setAccountDialogOpen] = useState(false)
-  // The header's account button, whichever one is shown: where focus goes when Cloud Storage closes.
-  const userMenuRef = useRef<HTMLButtonElement>(null)
+  // The chip: one button in every state.
+  const chipRef = useRef<HTMLButtonElement>(null)
   const setViewingProjectId = useProjectStore((state) => state.setViewingProjectId)
   // ⚠️ Owned HERE, not in ProjectsTab, because ProjectsTab unmounts on every tab switch
   // (see the conditional render below) and a transfer arriving mid-switch would have nothing
@@ -75,15 +77,20 @@ export function AppShell({ children }: { children?: ReactNode }) {
   // opener. Mounted beside InvitationBanner rather than inside a tab for the same reason the
   // hook above is: the tabs come and go.
   useCrosslinkReceiver(importState)
-  // Brief 40, R2: in cloud mode the project tabs wait for the first cloud load.
-  // Auth still resolving counts as not loaded — useCloudSync has not started.
+  // ACCT26 (I10, I11): the project tabs wait while the session restores and, signed in, for the account's first load.
   const status = useAccountStatus()
   const cloudDataLoaded = useProjectStore((state) => state.cloudDataLoaded)
   const cloudLoadRetrying = useProjectStore((state) => state.cloudLoadRetrying)
   const cloudLoadError = useProjectStore((state) => state.cloudLoadError)
   const requestCloudLoadRetry = useProjectStore((state) => state.requestCloudLoadRetry)
   // §9.1, §9.4: the project body waits while restoring, and signed in until the account's first load.
-  const awaitingCloud = awaitsAccount(status, accountLoadOf({ cloudDataLoaded, cloudLoadRetrying, cloudLoadError }))
+  const accountLoad = accountLoadOf({ cloudDataLoaded, cloudLoadRetrying, cloudLoadError })
+  const awaitingCloud = awaitsAccount(status, accountLoad)
+  const { restoreTimedOut, retryRestore, continueWithoutSigningIn } = useAuth()
+  // §9.1 past the 8 s bound, §9.4 while the account's first load fails, else the loading line.
+  const wait: AccountWait = status === 'restoring' && restoreTimedOut
+    ? 'timeout'
+    : status === 'signedIn' && accountLoad === 'unreachable' ? 'unreachable' : 'loading'
   // The Sprint History and Forecast heading: the project their pickers show (contract §7, "Inside a project").
   // Not before hydration (the server has no projects) and not while the first cloud load is pending (the store may
   // still hold a stale copy): then the heading is the tab's own name.
@@ -164,10 +171,10 @@ export function AppShell({ children }: { children?: ReactNode }) {
       const panel = (
         <div className="sf-below">
           <CloudLoadingPanel
-            retrying={cloudLoadRetrying}
-            error={cloudLoadError}
-            onTryAgain={requestCloudLoadRetry}
-            onExportBackup={exportWorkspaceBackup}
+            wait={wait}
+            onRetryLoad={requestCloudLoadRetry}
+            onRetryRestore={retryRestore}
+            onContinue={() => void continueWithoutSigningIn()}
           />
         </div>
       )
@@ -216,21 +223,25 @@ export function AppShell({ children }: { children?: ReactNode }) {
       <AppHeader
         onNavigateHome={() => selectTab('projects')}
         onOpenAccount={() => setAccountDialogOpen(true)}
-        accountButtonRef={userMenuRef}
+        accountButtonRef={chipRef}
       />
 
       <TabNavigation activeTab={onTabsRoute ? activeTab : null} onTabChange={selectTab} />
 
-      {/* The app-wide notices, in the frame's notices slot directly under the navigation (the SPERT® suite's
-          shared placement, v0.48.0; the frame's slot since v0.52.0): the invitation, then the terms notice, then
-          the local-storage caution; the other two keep their places relative to those. ⚠️ Rendered HERE, outside
-          the per-tab conditional inside the main element, so a tab switch never remounts them: "Got it" on the caution holds
-          until the next page load. The stylesheet hides the slot when no notice shows, so it takes no space. */}
+      {/* The app-wide notices, in the frame's notices slot directly under the navigation, in ACCOUNT-CONTRACT
+          §11.1's order: the invitation, the first-run notice, the Terms or elsewhere sign-out, the local-storage
+          caution, the moved line, the candidates line (signed in, on the collection screen only); the other app-wide
+          notices keep their places relative to those. ⚠️ Rendered HERE, outside the per-tab conditional inside the
+          main element, so a tab switch never remounts them: "Got it" on the caution holds until the next page load.
+          The stylesheet hides the slot when no notice shows, so it takes no space. */}
       <div className="sf-col sf-notices" data-sf="notices">
         <InvitationBanner />
         <AiTeardownBanner />
         <FirstRunBanner />
+        <SignOutNotice />
         <LocalStorageWarningBanner />
+        <MovedLineNotice />
+        {onTabsRoute && activeTab === 'projects' && <CandidatesLine accountReady={accountLoad === 'ready'} />}
         <ExportCheckWarning />
       </div>
 
@@ -245,11 +256,12 @@ export function AppShell({ children }: { children?: ReactNode }) {
         onClose={() => setIsShortcutsHelpOpen(false)}
         shortcuts={shortcuts}
       />
-      <AccountDialogSlot
+      <AccountDialog
         open={accountDialogOpen}
         onClose={() => setAccountDialogOpen(false)}
-        returnFocusTo={() => userMenuRef.current}
+        returnFocusTo={() => chipRef.current}
       />
+      <AccountAnnouncer />
     </div>
     </AiConnectivityProvider>
     </TooltipProvider>

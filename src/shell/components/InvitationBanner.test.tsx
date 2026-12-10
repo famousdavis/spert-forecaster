@@ -26,7 +26,7 @@ vi.mock('@/features/auth/hooks/useInvitationLanding', () => ({
   }),
 }))
 vi.mock('@/shared/providers/AuthProvider', () => ({
-  useAuth: () => ({ user: null, isFirebaseAvailable: true, signInWithGoogle: vi.fn(), signInWithMicrosoft: vi.fn() }),
+  useAuth: () => ({ user: null, isFirebaseAvailable: true, signIn: vi.fn(), signingIn: null }),
 }))
 
 import { InvitationBanner } from './InvitationBanner'
@@ -51,7 +51,10 @@ describe('InvitationBanner — each state, and the live region that announces it
   it('pre_auth: the invitation and sign-in; the live region is present and silent', () => {
     H.state = 'pre_auth'
     render(<InvitationBanner />)
-    expect(screen.getByText(/You've been invited to collaborate on a project/)).toBeTruthy()
+    // ACCT26 (§10): the module's words, the title's ® as the inline mark.
+    const p = screen.getByText(/You've been invited to a SPERT/)
+    expect(p.textContent).toBe("You've been invited to a SPERT® Forecaster project. Sign in with the email address that received this invitation.")
+    expect(p.querySelector('span')?.className).toBe('sf-mark sf-mark--inline')
     expect(live().getAttribute('aria-live')).toBe('polite')
     expect(live().textContent).toBe('')
   })

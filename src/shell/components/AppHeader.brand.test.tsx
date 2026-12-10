@@ -12,7 +12,7 @@ import { render, screen, fireEvent, createEvent, cleanup } from '@testing-librar
 
 vi.mock('@/features/connect-ai/components/ConnectAiLauncher', () => ({ ConnectAiLauncher: () => <button type="button">Connect AI</button> }))
 vi.mock('@/shared/components/ThemeToggle', () => ({ HeaderThemeToggle: () => <button type="button">Theme</button> }))
-vi.mock('@/features/auth', () => ({ UserMenu: () => <button type="button">Chip</button> }))
+vi.mock('@/features/account/components/AccountChip', () => ({ AccountChip: () => <button type="button">Chip</button> }))
 
 import { AppHeader } from './AppHeader'
 import { APP_DESCRIPTION } from '@/shared/constants'

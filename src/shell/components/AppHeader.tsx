@@ -8,7 +8,7 @@ import type { MouseEvent, Ref } from 'react'
 import Link from 'next/link'
 import { APP_DESCRIPTION } from '@/shared/constants'
 import { HeaderThemeToggle } from '@/shared/components/ThemeToggle'
-import { UserMenu } from '@/features/auth'
+import { AccountChip } from '@/features/account/components/AccountChip'
 import { ConnectAiLauncher } from '@/features/connect-ai/components/ConnectAiLauncher'
 
 /*
@@ -42,9 +42,9 @@ import { ConnectAiLauncher } from '@/features/connect-ai/components/ConnectAiLau
 interface AppHeaderProps {
   /** Shows the Projects tab (and leaves any other route). */
   onNavigateHome: () => void
-  /** Opens Cloud Storage from the account chip. */
+  /** Opens the Account dialog from the account chip (ACCOUNT-CONTRACT §4, §5). */
   onOpenAccount: () => void
-  /** The account chip, whichever state it shows: where focus goes when Cloud Storage closes. */
+  /** The account chip, one button in every state: where focus goes when the Account dialog closes. */
   accountButtonRef: Ref<HTMLButtonElement>
 }
 
@@ -81,7 +81,7 @@ export function AppHeader({ onNavigateHome, onOpenAccount, accountButtonRef }: A
         <div className="sf-utils" data-sf="utils">
           <ConnectAiLauncher />
           <HeaderThemeToggle />
-          <UserMenu buttonRef={accountButtonRef} onRequestOpen={onOpenAccount} />
+          <AccountChip buttonRef={accountButtonRef} onOpen={onOpenAccount} />
         </div>
       </div>
     </header>
