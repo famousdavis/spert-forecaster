@@ -153,7 +153,6 @@ async function browserOwnState() {
 const EXCLUDED = [
   /^spert_tos_accepted_version$/, /^spert_acct:tosPending$/, /^spert_acct:hint$/, /^spert_acct:upload:/,
   /^spert_acct:oldMode$/, /^spert_acct:dismissed:/, /^spert_acct:lockfallback:/, /^spert_acct:changelog:/,
-  /^spert-workspace-id$/, /^spert_acct:boot$/,
 ]
 const browserRecords = () => Object.fromEntries(Object.keys(localStorage).filter((k) => !EXCLUDED.some((r) => r.test(k))).sort().map((k) => [k, localStorage.getItem(k)]))
 
@@ -161,7 +160,8 @@ describe('T2 (I4): sign in, out, in, out, then restore — this browser\'s own r
   it('the projects, the settings, the colours, the archive, the order and the diagnostics record, after activity in each session', async () => {
     await browserOwnState()
     const before = browserRecords()
-    expect(Object.keys(before)).toEqual(['spert-data', 'spert-settings'])
+    // The workspace id (deterministic workspace binding) is compared too: nothing excludes it.
+    expect(Object.keys(before)).toEqual(['spert-data', 'spert-settings', 'spert-workspace-id'])
 
     await signIn(A)
     signedInActivity('1')
