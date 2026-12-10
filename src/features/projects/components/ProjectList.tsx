@@ -11,6 +11,11 @@ import { isProjectArchived, projectPrefOf, reorderShown, type ProjectColor, type
 import { accessBadge, deleteReason } from '@/features/auth/lib/access-texts'
 import { summarizeSprints, tileMetaLines } from '../lib/tile-meta'
 import { ProjectTile } from './ProjectTile'
+import { KEPT_COPY_MARKER } from '@/shared/lib/spert-account'
+import { useAccountStatus } from '@/features/account/lib/session-store'
+import { keptCopyIds } from '@/features/account/lib/records'
+
+const NO_KEPT: ReadonlySet<string> = new Set()
 
 interface ProjectListProps {
   /** The tiles to render: the projects this person sees (archived ones hidden unless shown). */
@@ -90,6 +95,10 @@ export function ProjectList({
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null)
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null)
 
+  // ACCT26 (§7.4): signed out, a project kept as a copy after a move into an account carries the marker.
+  const signedOut = useAccountStatus() === 'signedOut'
+  const kept = signedOut ? keptCopyIds() : NO_KEPT
+
   // Each tile's meta lines, from one pass over the store's sprints.
   const metaById = useMemo(() => {
     const byProject = new Map<string, Sprint[]>()
@@ -167,7 +176,7 @@ export function ProjectList({
           <ProjectTile
             key={project.id}
             project={project}
-            metaLines={metaById.get(project.id) ?? []}
+            metaLines={[...(metaById.get(project.id) ?? []), ...(kept.has(project.id) ? [KEPT_COPY_MARKER] : [])]}
             badge={accessBadge(accessOf(project.id))}
             deleteBlockedReason={deleteReason(accessOf(project.id))}
             deleteReasonId={`${reasonIdBase}-delete-${index}`}

@@ -13,6 +13,9 @@ import { PER_DEVICE_SETTINGS, setPersistTarget } from './persistTarget'
 import { clearTosPending, endConnectAi } from './authSteps'
 import { endSession } from './sessionEnd'
 import { forgetTouched } from './touched'
+import { forgetAccountRows } from './accountRows'
+import { readItem } from './items'
+import { listAllRecords, removeRecord } from './records'
 import { stopSync } from './syncStop'
 import { holdableIds, outstanding, reset as resetWriteRegistry, unholdable, waiting } from './writeRegistry'
 
@@ -125,11 +128,13 @@ export function removeHintAndAcceptance(withTosPending: boolean): void {
 }
 
 /**
- * The upload records whose browser copy is gone (P5, L-20). ⚠️ A hook: the upload records arrive with the per-account
- * phase (a later step), so today there is nothing to drop.
+ * P5 (L-20): a `kept` record, of any account, whose browser copy is gone is no I8 exception any more, and goes.
+ * Every other record stays (`pending` until its own account resolves it; `moved` until Close or its phase).
  */
 export function dropOrphanKeptRecords(): void {
-  // Nothing yet: no `spert_acct:upload:` record is written before the upload lands.
+  for (const r of listAllRecords()) {
+    if (r.rec.state === 'kept' && readItem(r.uid, r.src, r.id) === null) removeRecord(r.uid, r.src, r.id)
+  }
 }
 
 /** §9.3: a load that settles signed out removes what a session that ended while the page was closed left behind. */
@@ -166,6 +171,7 @@ export interface SharedStepOptions {
 export async function runSharedSteps(opts: SharedStepOptions): Promise<HoldOutcome> {
   endSession()
   forgetTouched()
+  forgetAccountRows()
   stopSync()
   endConnectAi()
   const outcome = opts.hold && opts.uid ? holdForAccount(opts.uid, opts.hold.ids, opts.hold.lost) : { held: 0, lost: opts.hold?.lost ?? false }

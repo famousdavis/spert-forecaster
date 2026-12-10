@@ -41,6 +41,7 @@ import { CloudLoadingPanel, PROJECT_DATA_TABS, type AccountWait } from './CloudL
 import { accountLoadOf, awaitsAccount, useAccountStatus } from '@/features/account/lib/session-store'
 import { useAuth } from '@/shared/providers/AuthProvider'
 import { setGoHome } from '@/features/account/lib/navigation'
+import { UploadOffer } from '@/features/account/components/UploadDialog'
 import { ProjectsLoadingHeading } from './ProjectsLoadingHeading'
 import { projectViewHeading } from './screen-heading'
 
@@ -262,6 +263,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
         returnFocusTo={() => chipRef.current}
       />
       <AccountAnnouncer />
+      <UploadOffer />
     </div>
     </AiConnectivityProvider>
     </TooltipProvider>

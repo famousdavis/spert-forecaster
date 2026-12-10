@@ -1,0 +1,163 @@
+// Copyright (C) 2026 William W. Davis, MSPM, PMP. All rights reserved.
+// Licensed under the GNU General Public License v3.0.
+// See LICENSE file in the project root for full license text.
+
+import { BOOT_KEY, OLD_MODE_KEY, lsGet, lsRemove, readOldMode } from './keys'
+import { withAccountLock } from './lock'
+import type { AccountRows } from './accountRows'
+import { identifyLegacy } from './legacy'
+import { legacyItemsFrom, localItems, readItem, removeItem, unsentItems, type Item } from './items'
+import { forgetMigrationIds, recognise, type Recognition } from './recognise'
+import {
+  addMovedLine, candidateKey, getDismissed, getRecord, listRecords, pendingForAnyUid, putRecord, removeRecord,
+  type ListedRecord,
+} from './records'
+
+/**
+ * The per-account phase and every candidate listing (ACCOUNT-CONTRACT §3.4, §7.1, §7.2; BUILD-SPEC §5, §6; Step 1
+ * §3.3), under the account's lock (K3), over the latest raw rows of the account (the settle's server read, then each
+ * snapshot). The caller does not run it while that read has not succeeded (§9.4).
+ *
+ * 1. Recognise every browser project with no record for this uid (`recognise.ts`); a recognised one gets a `kept`
+ *    record (its fingerprint now).
+ * 2. Resolve this uid's records: a `moved` record whose item is present removes the item ONLY on a fingerprint match
+ *    (R1; D21's resume ends here too) and adds to the moved line; on a mismatch the record goes and the item is a
+ *    candidate again; an item gone drops its `moved` or `kept` record (P5); `pending` records go to the retry.
+ * 3. Identify this uid's legacy records (`legacy.ts`).
+ * 4. Candidates from the three sources alike (K4): readable; no `pending` record of ANY account; no unchanged `kept`
+ *    record of this uid; not recognised. "May already be in your account" and dismissed ones are listed, uncounted.
+ * 5. At the phase only: D10 (`d10`), and the uid's `spert-migration-ids` entry is forgotten.
+ *
+ * Never reads or writes another uid's stores or records (other uids' records are only READ for K4).
+ */
+
+export interface Candidate extends Item {
+  /** `{src}:{id}`: the dismissed list's key. */
+  key: string
+  counted: boolean
+  mayAlready: boolean
+  dismissed: boolean
+}
+
+export interface Listing {
+  candidates: Candidate[]
+  counted: number
+  /** This uid's `pending` records, for the retry (P1), which takes the lock itself. */
+  pending: ListedRecord[]
+  /** Items that could not be read: never listed or counted (P6). */
+  unreadable: number
+}
+
+export interface PhaseInput {
+  uid: string
+  rows: AccountRows
+  /** This account settled by restoring a session the boot phase hinted at (FC's D10 tightening). */
+  settledByRestoreWithHint: boolean
+  /** An invitation token is waiting: D10 neither opens nor is consumed (R5). */
+  inviteTokenPresent: boolean
+  now?: number
+}
+
+export interface PhaseResult extends Listing {
+  openOffer: 'd10' | null
+}
+
+/** Step 1. */
+function recordRecognised(uid: string, items: Item[], rows: AccountRows, originRef: string, now: number): Map<string, Recognition> {
+  const found = new Map<string, Recognition>()
+  for (const item of items) {
+    if (getRecord(uid, item.src, item.id) !== null) continue
+    const r = recognise(uid, item.project, item.sprints, rows, originRef)
+    found.set(candidateKey(item.src, item.id), r)
+    if (r?.kind === 'recognised') {
+      putRecord(uid, item.src, item.id, { accountId: r.accountId, at: now, fp: item.fp, state: 'kept', name: item.name })
+    }
+  }
+  return found
+}
+
+/** Step 2. */
+function resolveRecords(uid: string, now: number): ListedRecord[] {
+  const pending: ListedRecord[] = []
+  let removed = 0
+  for (const r of listRecords(uid)) {
+    if (r.rec.state === 'pending') {
+      pending.push(r)
+      continue
+    }
+    const item = readItem(uid, r.src, r.id)
+    if (r.rec.state === 'moved' && item && item.fp === r.rec.fp) {
+      removeItem(uid, r.src, r.id)
+      removed++
+    }
+    if (r.rec.state === 'moved' || !item) removeRecord(uid, r.src, r.id)
+  }
+  if (removed > 0) addMovedLine(removed, now)
+  return pending
+}
+
+/** Step 4. */
+function toCandidates(uid: string, items: Item[], found: Map<string, Recognition>): Candidate[] {
+  const dismissed = getDismissed(uid)
+  const out: Candidate[] = []
+  for (const item of items) {
+    const key = candidateKey(item.src, item.id)
+    if (pendingForAnyUid(item.src, item.id)) continue
+    const rec = getRecord(uid, item.src, item.id)
+    if (rec && rec.state !== 'kept') continue
+    if (rec?.state === 'kept' && rec.fp === item.fp) continue
+    const recognition = rec ? undefined : found.get(key)
+    if (recognition?.kind === 'recognised') continue
+    const mayAlready = recognition?.kind === 'may'
+    const isDismissed = dismissed.has(key)
+    out.push({ ...item, key, mayAlready, dismissed: isDismissed, counted: !mayAlready && !isDismissed })
+  }
+  return out
+}
+
+/** Steps 1–4, synchronously: the caller holds the account lock. */
+export function listCandidatesLocked(uid: string, rows: AccountRows, now: number = Date.now()): Listing {
+  const first = localItems()
+  const found = recordRecognised(uid, first.items, rows, first.originRef, now)
+  const pending = resolveRecords(uid, now)
+  const legacy = identifyLegacy(uid, rows)
+  const local = localItems() // again: step 2 may have removed items
+  const unsent = unsentItems(uid)
+  const candidates = toCandidates(uid, [...local.items, ...unsent.items, ...legacyItemsFrom(legacy.kept)], found)
+  return {
+    candidates,
+    counted: candidates.filter((c) => c.counted).length,
+    pending,
+    unreadable: local.unreadable + unsent.unreadable + legacy.unreadable,
+  }
+}
+
+/** A candidate listing (each snapshot, after a move, after a dismissal), under the lock. */
+export function listCandidates(uid: string, rows: AccountRows, now?: number): Promise<Listing> {
+  return withAccountLock(uid, () => listCandidatesLocked(uid, rows, now))
+}
+
+/**
+ * D10 (K2, R5), FC's tightening (Step 1 §3.3 item 5): `oldMode` is consumed at the first signed-in settle after the
+ * boot marker exists, whether or not the offer opens; never with an invitation token waiting (neither opened nor
+ * consumed) or without the marker. It opens only if `oldMode` was `local-signed-in`, this account settled by restoring
+ * with the boot hint, and something can be offered (a counted candidate, or a held item not dismissed).
+ */
+function d10(input: PhaseInput, candidates: readonly Candidate[]): 'd10' | null {
+  if (lsGet(BOOT_KEY) === null || input.inviteTokenPresent || lsGet(OLD_MODE_KEY) === null) return null
+  const oldMode = readOldMode()
+  lsRemove(OLD_MODE_KEY)
+  if (oldMode !== 'local-signed-in' || !input.settledByRestoreWithHint) return null
+  return candidates.some((c) => c.counted || (c.src !== 'local' && !c.dismissed)) ? 'd10' : null
+}
+
+/** The per-account phase, once per settle, after the account's first load succeeded. */
+export function runPerAccountPhase(input: PhaseInput): Promise<PhaseResult> {
+  const { uid } = input
+  return withAccountLock(uid, () => {
+    const listing = listCandidatesLocked(uid, input.rows, input.now)
+    const openOffer = d10(input, listing.candidates)
+    forgetMigrationIds(uid)
+    return { ...listing, openOffer }
+  })
+}

@@ -28,6 +28,7 @@ import {
   SAVE_DEBOUNCE_MS,
 } from '@/shared/firebase/firestore-driver'
 import { mergeCloudView, type CloudMergeResult } from '@/shared/firebase/snapshot-merge'
+import { publishAccountRows } from '@/features/account/lib/accountRows'
 import {
   createFailureText,
   deleteFailureText,
@@ -484,6 +485,8 @@ export function useCloudSync(user: User | null) {
       // is already true and the signal is suppressed, so cleanup's false wins.
       if (cancelled) return
       useProjectStore.getState().setCloudDataLoaded(true)
+      // ACCT26 (BUILD-SPEC §5, §6): the settle's server read feeds the per-account phase.
+      publishAccountRows(uid, baselineDocs, 'load')
 
       // Subscribe to Firestore snapshots (incoming changes)
       unsubscribeSnapshot = subscribeToUserProjects(uid, (projectDocs) => {
@@ -499,6 +502,8 @@ export function useCloudSync(user: User | null) {
 
         latestView = { projects, sprints, roles }
         applyLatestView()
+        // ACCT26 (C-07): every candidate listing reads the latest raw rows.
+        publishAccountRows(uid, projectDocs, 'snapshot')
       })
     }
 

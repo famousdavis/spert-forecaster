@@ -1,0 +1,14 @@
+{
+  "release": "v0.55.1",
+  "sha": "c619ac0d646523ca10cb44e1a063b39a8563fc46",
+  "state": "cloudAccountId-only: mode local (spert-storage-mode never written, reads local) and spert-data carrying cloudAccountId = uid-alice with projects (what an old cloud tab writes after another tab switched this browser to local)",
+  "how": "Mounted the provider stack signed out; addProject/addSprint; then project-store setCloudAccountId(uid-alice) with mode local, as Step 1 §6 prescribes. Faked edges (edges.ts): firebase/auth onAuthStateChanged; @/shared/firebase/auth signInWithGoogle/signOut; firebase/firestore doc/getDoc/setDoc/serverTimestamp (tos.ts); firestore-driver loadProjects/subscribeToUserProjects/loadSettings/save*/readProjectFromServer against an in-memory synthetic server; profileWrites; claimPendingInvitationsAndNotify. Server docs built with projectToFirestoreDoc of this release.",
+  "script": "capture/v0.55.1/src/__capture__/v0551-cloudaccountid-only.capture.test.tsx",
+  "edgeCalls": [
+    "auth:onAuthStateChanged(null)"
+  ],
+  "localStorage": {
+    "spert-data": "{\"state\":{\"projects\":[{\"name\":\"Old Tab Project\",\"unitOfMeasure\":\"story points\",\"sprintCadenceWeeks\":2,\"firstSprintStartDate\":\"2026-09-07\",\"id\":\"8391155e-2955-4af4-9a00-00e7fe29c0b4\",\"createdAt\":\"2026-12-10T22:08:21.948Z\",\"updatedAt\":\"2026-12-10T22:08:21.948Z\"}],\"sprints\":[{\"projectId\":\"8391155e-2955-4af4-9a00-00e7fe29c0b4\",\"sprintNumber\":1,\"sprintStartDate\":\"2026-09-07\",\"sprintFinishDate\":\"2026-09-18\",\"doneValue\":21,\"includedInForecast\":true,\"id\":\"2fbb1775-a053-4a4c-b950-5e0fdf06ae68\",\"createdAt\":\"2026-12-10T22:08:21.948Z\",\"updatedAt\":\"2026-12-10T22:08:21.948Z\"},{\"projectId\":\"8391155e-2955-4af4-9a00-00e7fe29c0b4\",\"sprintNumber\":2,\"sprintStartDate\":\"2026-09-21\",\"sprintFinishDate\":\"2026-10-02\",\"doneValue\":24,\"includedInForecast\":true,\"id\":\"4af69651-3048-4507-ad17-14081565089a\",\"createdAt\":\"2026-12-10T22:08:21.948Z\",\"updatedAt\":\"2026-12-10T22:08:21.948Z\"}],\"_originRef\":\"c12185ff-4771-4847-bb97-3885b34e0142\",\"_changeLog\":[{\"op\":\"add\",\"entity\":\"project\",\"id\":\"8391155e-2955-4af4-9a00-00e7fe29c0b4\",\"t\":1796940501},{\"op\":\"add\",\"entity\":\"sprint\",\"id\":\"2fbb1775-a053-4a4c-b950-5e0fdf06ae68\",\"t\":1796940501},{\"op\":\"add\",\"entity\":\"sprint\",\"id\":\"4af69651-3048-4507-ad17-14081565089a\",\"t\":1796940501}],\"cloudAccountId\":\"uid-alice\"},\"version\":0}",
+    "spert-workspace-id": "c12185ff-4771-4847-bb97-3885b34e0142"
+  }
+}

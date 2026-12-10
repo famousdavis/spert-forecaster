@@ -101,7 +101,7 @@ export const SETTINGS_MERGE_FIELDS: (keyof FirestoreSettingsDoc)[] = [
 // in SETTINGS_MERGE_FIELDS, so an ordinary settings save cannot touch the map. It is written
 // entry by entry, one FieldPath per (project id, field), by saveProjectPrefs and
 // uploadProjectPrefs below.
-type _SettingsWriteKey = Exclude<keyof FirestoreSettingsDoc, 'projectPrefs'>
+type _SettingsWriteKey = Exclude<keyof FirestoreSettingsDoc, 'projectPrefs' | 'exportName' | 'exportId' | 'projectOrder'>
 const _SETTINGS_WRITE_KEYS_GUARD: Record<_SettingsWriteKey, true> = {
   autoRecalculate: true, trialCount: true, defaultChartFontSize: true,
   defaultCustomPercentile: true, defaultCustomPercentile2: true,

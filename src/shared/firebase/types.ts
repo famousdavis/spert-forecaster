@@ -55,7 +55,13 @@ export interface FirestoreSettingsDoc {
   // SETTINGS_MERGE_FIELDS: it is written entry by entry (saveProjectPrefs, uploadProjectPrefs),
   // so an ordinary settings save never touches it. Read through sanitizeProjectPrefs.
   projectPrefs?: ProjectPrefs
-  // exportName/exportId NOT synced (local-only, per-device)
+  // ACCT26 (v0.56.0, contract §3.1, D24 W-Q2, F6): Export Attribution and the project order are the account's while
+  // signed in. Like projectPrefs, never in SETTINGS_MERGE_FIELDS: each is written alone, masked, only by a ticked
+  // move (and W-Q2's fill of an EMPTY attribution), so an ordinary settings save never touches them. The settings
+  // collection has no field allowlist.
+  exportName?: string
+  exportId?: string
+  projectOrder?: string[]
   // theme NOT synced (per-device preference)
 }
 

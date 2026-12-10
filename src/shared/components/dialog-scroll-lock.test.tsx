@@ -2,7 +2,7 @@
 // Licensed under the GNU General Public License v3.0.
 // See LICENSE file in the project root for full license text.
 
-// F1 (FRAME26 pass 3, v0.54.0): every one of Forecaster's seven fixed-overlay dialogs holds the page's one counted
+// F1 (FRAME26 pass 3, v0.54.0): every one of Forecaster's fixed-overlay dialogs (eight since ACCT26's upload dialog) holds the page's one counted
 // scroll lock while it is open, and no other code writes body.style.overflow. Measured on v0.53.0
 // (frame26-evidence About-FC-CFD/probes/f1-prod.json): cancelling the sign-in consent over the open Cloud Storage modal
 // unlocked the page (a wheel scrolled it 100 → 122), and New Project and Keyboard Shortcuts took no lock at all.
@@ -22,6 +22,7 @@ import { ConfirmDialog } from './ConfirmDialog'
 import { KeyboardShortcutsHelp } from './KeyboardShortcutsHelp'
 import { TermsDialog as ConsentModal } from '@/features/account/components/TermsDialog'
 import { AccountDialog } from '@/features/account/components/AccountDialog'
+import { OpenUploadDialog } from '@/features/account/components/UploadDialog'
 import { ConnectAiPanel } from '@/features/connect-ai/components/ConnectAiPanel'
 import { ConnectAiConsentModal } from '@/features/connect-ai/components/ConnectAiConsentModal'
 import { ProjectDialog } from '@/features/projects/components/ProjectDialog'
@@ -35,6 +36,7 @@ const DIALOGS: [string, (open: boolean) => React.ReactElement | null][] = [
   ['ConfirmDialog', (o) => <ConfirmDialog isOpen={o} title="Delete" message="Sure?" onConfirm={noop} onCancel={noop} />],
   ['ConsentModal', (o) => (o ? <ConsentModal onAccept={noop} onCancel={noop} /> : null)],
   ['AccountDialog', (o) => <AccountDialog open={o} onClose={noop} returnFocusTo={() => null} />],
+  ['UploadDialog', (o) => (o ? <OpenUploadDialog uid="u1" email="a@example.com" d10={false} candidates={[]} onDone={async () => {}} /> : null)],
   ['ConnectAiPanel', (o) => <ConnectAiPanel open={o} onClose={noop} sessionState={SESSION} onChangePermissions={async () => true} onDisconnect={async () => {}} />],
   ['ProjectDialog', (o) => (o ? <ProjectDialog identity="new" title="New Project" readOnly={false} onCancel={noop} returnFocusTo={() => null}><input /></ProjectDialog> : null)],
   ['KeyboardShortcutsHelp', (o) => <KeyboardShortcutsHelp isOpen={o} onClose={noop} shortcuts={[]} />],
@@ -77,10 +79,10 @@ describe('the census', () => {
   const source = files(SRC).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
   const rel = (f: string) => relative(SRC, f)
 
-  it('the seven files with a fixed overlay dialog (ACCT26: the Account and Terms dialogs replaced Cloud Storage and the consent modal) all take the lock, and no other file does', () => {
+  it('the eight files with a fixed overlay dialog (ACCT26: the Account and Terms dialogs replaced Cloud Storage and the consent modal; the upload dialog joined them) all take the lock, and no other file does', () => {
     const overlays = source.filter((f) => /fixed inset-0|\bOVERLAY\b/.test(readFileSync(f, 'utf8')) && !f.endsWith('dashboard-styles.ts') && !rel(f).endsWith(join('account', 'components', 'styles.ts'))).map(rel).sort()
     const lockers = source.filter((f) => /useScrollLock\(/.test(readFileSync(f, 'utf8')) && !f.endsWith('useScrollLock.ts')).map(rel).sort()
-    expect(overlays).toHaveLength(7)
+    expect(overlays).toHaveLength(8)
     expect(lockers).toEqual(overlays)
   })
 

@@ -12,3 +12,14 @@ export const FC_WORDS: AppWords = {
   Nouns: 'Projects',
   dataPhrase: 'project planning data',
 }
+
+/**
+ * W-2 (D24, approved by William 2026-12-10): Forecaster's own line for P7 on the move's result screen, when the
+ * account's 1,000-entry cap refused the tile colour and archive of moved projects. The number is formatted as the
+ * module formats counts.
+ */
+export const prefsNotCarriedText = (n: number): string =>
+  `The color and archive of ${n} ${n === 1 ? 'project' : 'projects'} didn't come along: your account has reached its limit of 1,000.`
+
+/** W-3 (D24, approved by William 2026-12-10): a kept legacy row with evidence of newer work than the account's. */
+export const HAS_CHANGES_NOT_IN_ACCOUNT = 'Has changes that aren\'t in your account'

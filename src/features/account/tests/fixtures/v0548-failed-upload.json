@@ -1,0 +1,217 @@
+{
+  "release": "v0.54.8",
+  "sha": "d94b67c9d4f462ec79c61e4d454b739e4ac5bbe7",
+  "state": "v0.54.8 failed upload: two local projects; the upload as uid-alice re-id'd both on a refused existence check and saved the copies under random ids, recorded nothing in the browser, reported errors and left the mode local; no later edit",
+  "how": "Mounted AuthProvider > StorageProvider > StorageModeSection; auth null; addProject/addSprint x2; signed in through SignInButtons + ConsentModal; chose Cloud -> UploadConfirmPanel \"Upload to Cloud\" -> the real v0.54.8 migrateLocalToCloud: faked projectExists rejected permission-denied for each project (-> crypto.randomUUID id, error pushed), faked saveProjectImmediate stored the copies; result.errors non-empty so StorageModeSection did not setMode(cloud). syntheticServerProjects holds the copies. Faked edges (edges.ts): firebase/auth onAuthStateChanged; @/shared/firebase/auth signInWithGoogle/signOut; firebase/firestore doc/getDoc/setDoc/serverTimestamp (tos.ts); firestore-driver network functions (here projectExists, saveProjectImmediate, saveSettingsImmediate, uploadProjectPrefs) against an in-memory synthetic server; profileWrites; claimPendingInvitationsAndNotify.",
+  "script": "capture/v0.54.8/src/__capture__/v0548-failed-upload.capture.test.tsx",
+  "edgeCalls": [
+    "auth:onAuthStateChanged(null)",
+    "auth:signInWithGoogle",
+    "auth:onAuthStateChanged(uid-alice)",
+    "sdk:getDoc(users/uid-alice)",
+    "sdk:setDoc(users/uid-alice)",
+    "profile:writeUserProfile",
+    "claim:claimPendingInvitationsAndNotify",
+    "profile:upsertProfile",
+    "driver:projectExists(200b7b2f-a6b4-471f-9160-35f317dfd58f)",
+    "driver:saveProjectImmediate(623d0e1e-f4e9-4383-90ec-2722c5c302ec)",
+    "driver:projectExists(36efa394-9429-4bc6-bce9-49424de92b92)",
+    "driver:saveProjectImmediate(0a2947e3-1ad3-4b2b-80f8-36b876bf9607)",
+    "driver:saveSettingsImmediate(uid-alice)",
+    "driver:uploadProjectPrefs(uid-alice)"
+  ],
+  "localStorage": {
+    "spert-data": "{\"state\":{\"projects\":[{\"name\":\"Harbor Lights Redesign\",\"unitOfMeasure\":\"story points\",\"sprintCadenceWeeks\":2,\"firstSprintStartDate\":\"2026-09-07\",\"id\":\"200b7b2f-a6b4-471f-9160-35f317dfd58f\",\"createdAt\":\"2026-12-10T22:06:38.678Z\",\"updatedAt\":\"2026-12-10T22:06:38.678Z\"},{\"name\":\"Quarry Data Pipeline\",\"unitOfMeasure\":\"story points\",\"sprintCadenceWeeks\":2,\"firstSprintStartDate\":\"2026-09-07\",\"id\":\"36efa394-9429-4bc6-bce9-49424de92b92\",\"createdAt\":\"2026-12-10T22:06:38.678Z\",\"updatedAt\":\"2026-12-10T22:06:38.678Z\"}],\"sprints\":[{\"projectId\":\"200b7b2f-a6b4-471f-9160-35f317dfd58f\",\"sprintNumber\":1,\"sprintStartDate\":\"2026-09-07\",\"sprintFinishDate\":\"2026-09-18\",\"doneValue\":21,\"includedInForecast\":true,\"id\":\"531e5805-ded1-4e9b-a06e-fffaf9836465\",\"createdAt\":\"2026-12-10T22:06:38.678Z\",\"updatedAt\":\"2026-12-10T22:06:38.678Z\"},{\"projectId\":\"200b7b2f-a6b4-471f-9160-35f317dfd58f\",\"sprintNumber\":2,\"sprintStartDate\":\"2026-09-21\",\"sprintFinishDate\":\"2026-10-02\",\"doneValue\":24,\"includedInForecast\":true,\"id\":\"3f5c0485-d223-4482-91d6-d86c0f6b0400\",\"createdAt\":\"2026-12-10T22:06:38.678Z\",\"updatedAt\":\"2026-12-10T22:06:38.678Z\"},{\"projectId\":\"200b7b2f-a6b4-471f-9160-35f317dfd58f\",\"sprintNumber\":3,\"sprintStartDate\":\"2026-10-05\",\"sprintFinishDate\":\"2026-10-16\",\"doneValue\":27,\"includedInForecast\":true,\"id\":\"d24b3452-92c3-4247-9908-a21cb347ff58\",\"createdAt\":\"2026-12-10T22:06:38.678Z\",\"updatedAt\":\"2026-12-10T22:06:38.678Z\"},{\"projectId\":\"36efa394-9429-4bc6-bce9-49424de92b92\",\"sprintNumber\":1,\"sprintStartDate\":\"2026-09-07\",\"sprintFinishDate\":\"2026-09-18\",\"doneValue\":21,\"includedInForecast\":true,\"id\":\"1792c19a-9909-4cc9-9c98-f7c12e83d579\",\"createdAt\":\"2026-12-10T22:06:38.678Z\",\"updatedAt\":\"2026-12-10T22:06:38.678Z\"},{\"projectId\":\"36efa394-9429-4bc6-bce9-49424de92b92\",\"sprintNumber\":2,\"sprintStartDate\":\"2026-09-21\",\"sprintFinishDate\":\"2026-10-02\",\"doneValue\":24,\"includedInForecast\":true,\"id\":\"210690bc-5dc0-4213-8871-24ac98493d36\",\"createdAt\":\"2026-12-10T22:06:38.678Z\",\"updatedAt\":\"2026-12-10T22:06:38.678Z\"}],\"_originRef\":\"d31bed2b-8254-42b1-a3e8-dc27c5a046f5\",\"_changeLog\":[{\"op\":\"add\",\"entity\":\"project\",\"id\":\"200b7b2f-a6b4-471f-9160-35f317dfd58f\",\"t\":1796940398},{\"op\":\"add\",\"entity\":\"sprint\",\"id\":\"531e5805-ded1-4e9b-a06e-fffaf9836465\",\"t\":1796940398},{\"op\":\"add\",\"entity\":\"sprint\",\"id\":\"3f5c0485-d223-4482-91d6-d86c0f6b0400\",\"t\":1796940398},{\"op\":\"add\",\"entity\":\"sprint\",\"id\":\"d24b3452-92c3-4247-9908-a21cb347ff58\",\"t\":1796940398},{\"op\":\"add\",\"entity\":\"project\",\"id\":\"36efa394-9429-4bc6-bce9-49424de92b92\",\"t\":1796940398},{\"op\":\"add\",\"entity\":\"sprint\",\"id\":\"1792c19a-9909-4cc9-9c98-f7c12e83d579\",\"t\":1796940398},{\"op\":\"add\",\"entity\":\"sprint\",\"id\":\"210690bc-5dc0-4213-8871-24ac98493d36\",\"t\":1796940398}],\"cloudAccountId\":\"\"},\"version\":0}",
+    "spert-workspace-id": "d31bed2b-8254-42b1-a3e8-dc27c5a046f5",
+    "spert_tos_accepted_version": "10-26-2026"
+  },
+  "syntheticServerProjects": {
+    "623d0e1e-f4e9-4383-90ec-2722c5c302ec": {
+      "name": "Harbor Lights Redesign",
+      "unitOfMeasure": "story points",
+      "sprintCadenceWeeks": 2,
+      "firstSprintStartDate": "2026-09-07",
+      "productivityAdjustments": [],
+      "milestones": [],
+      "sprints": [
+        {
+          "projectId": "623d0e1e-f4e9-4383-90ec-2722c5c302ec",
+          "sprintNumber": 1,
+          "sprintStartDate": "2026-09-07",
+          "sprintFinishDate": "2026-09-18",
+          "doneValue": 21,
+          "includedInForecast": true,
+          "id": "531e5805-ded1-4e9b-a06e-fffaf9836465",
+          "createdAt": "2026-12-10T22:06:38.678Z",
+          "updatedAt": "2026-12-10T22:06:38.678Z"
+        },
+        {
+          "projectId": "623d0e1e-f4e9-4383-90ec-2722c5c302ec",
+          "sprintNumber": 2,
+          "sprintStartDate": "2026-09-21",
+          "sprintFinishDate": "2026-10-02",
+          "doneValue": 24,
+          "includedInForecast": true,
+          "id": "3f5c0485-d223-4482-91d6-d86c0f6b0400",
+          "createdAt": "2026-12-10T22:06:38.678Z",
+          "updatedAt": "2026-12-10T22:06:38.678Z"
+        },
+        {
+          "projectId": "623d0e1e-f4e9-4383-90ec-2722c5c302ec",
+          "sprintNumber": 3,
+          "sprintStartDate": "2026-10-05",
+          "sprintFinishDate": "2026-10-16",
+          "doneValue": 27,
+          "includedInForecast": true,
+          "id": "d24b3452-92c3-4247-9908-a21cb347ff58",
+          "createdAt": "2026-12-10T22:06:38.678Z",
+          "updatedAt": "2026-12-10T22:06:38.678Z"
+        }
+      ],
+      "createdAt": "2026-12-10T22:06:38.678Z",
+      "updatedAt": "2026-12-10T22:06:38.678Z",
+      "owner": "uid-alice",
+      "members": {},
+      "_originRef": "d31bed2b-8254-42b1-a3e8-dc27c5a046f5",
+      "_changeLog": [
+        {
+          "op": "add",
+          "entity": "project",
+          "id": "200b7b2f-a6b4-471f-9160-35f317dfd58f",
+          "t": 1796940398
+        },
+        {
+          "op": "add",
+          "entity": "sprint",
+          "id": "531e5805-ded1-4e9b-a06e-fffaf9836465",
+          "t": 1796940398
+        },
+        {
+          "op": "add",
+          "entity": "sprint",
+          "id": "3f5c0485-d223-4482-91d6-d86c0f6b0400",
+          "t": 1796940398
+        },
+        {
+          "op": "add",
+          "entity": "sprint",
+          "id": "d24b3452-92c3-4247-9908-a21cb347ff58",
+          "t": 1796940398
+        },
+        {
+          "op": "add",
+          "entity": "project",
+          "id": "36efa394-9429-4bc6-bce9-49424de92b92",
+          "t": 1796940398
+        },
+        {
+          "op": "add",
+          "entity": "sprint",
+          "id": "1792c19a-9909-4cc9-9c98-f7c12e83d579",
+          "t": 1796940398
+        },
+        {
+          "op": "add",
+          "entity": "sprint",
+          "id": "210690bc-5dc0-4213-8871-24ac98493d36",
+          "t": 1796940398
+        },
+        {
+          "op": "import",
+          "entity": "dataset",
+          "source": "cloud-migration",
+          "t": 1796940398
+        }
+      ],
+      "schemaVersion": 1
+    },
+    "0a2947e3-1ad3-4b2b-80f8-36b876bf9607": {
+      "name": "Quarry Data Pipeline",
+      "unitOfMeasure": "story points",
+      "sprintCadenceWeeks": 2,
+      "firstSprintStartDate": "2026-09-07",
+      "productivityAdjustments": [],
+      "milestones": [],
+      "sprints": [
+        {
+          "projectId": "0a2947e3-1ad3-4b2b-80f8-36b876bf9607",
+          "sprintNumber": 1,
+          "sprintStartDate": "2026-09-07",
+          "sprintFinishDate": "2026-09-18",
+          "doneValue": 21,
+          "includedInForecast": true,
+          "id": "1792c19a-9909-4cc9-9c98-f7c12e83d579",
+          "createdAt": "2026-12-10T22:06:38.678Z",
+          "updatedAt": "2026-12-10T22:06:38.678Z"
+        },
+        {
+          "projectId": "0a2947e3-1ad3-4b2b-80f8-36b876bf9607",
+          "sprintNumber": 2,
+          "sprintStartDate": "2026-09-21",
+          "sprintFinishDate": "2026-10-02",
+          "doneValue": 24,
+          "includedInForecast": true,
+          "id": "210690bc-5dc0-4213-8871-24ac98493d36",
+          "createdAt": "2026-12-10T22:06:38.678Z",
+          "updatedAt": "2026-12-10T22:06:38.678Z"
+        }
+      ],
+      "createdAt": "2026-12-10T22:06:38.678Z",
+      "updatedAt": "2026-12-10T22:06:38.678Z",
+      "owner": "uid-alice",
+      "members": {},
+      "_originRef": "d31bed2b-8254-42b1-a3e8-dc27c5a046f5",
+      "_changeLog": [
+        {
+          "op": "add",
+          "entity": "project",
+          "id": "200b7b2f-a6b4-471f-9160-35f317dfd58f",
+          "t": 1796940398
+        },
+        {
+          "op": "add",
+          "entity": "sprint",
+          "id": "531e5805-ded1-4e9b-a06e-fffaf9836465",
+          "t": 1796940398
+        },
+        {
+          "op": "add",
+          "entity": "sprint",
+          "id": "3f5c0485-d223-4482-91d6-d86c0f6b0400",
+          "t": 1796940398
+        },
+        {
+          "op": "add",
+          "entity": "sprint",
+          "id": "d24b3452-92c3-4247-9908-a21cb347ff58",
+          "t": 1796940398
+        },
+        {
+          "op": "add",
+          "entity": "project",
+          "id": "36efa394-9429-4bc6-bce9-49424de92b92",
+          "t": 1796940398
+        },
+        {
+          "op": "add",
+          "entity": "sprint",
+          "id": "1792c19a-9909-4cc9-9c98-f7c12e83d579",
+          "t": 1796940398
+        },
+        {
+          "op": "add",
+          "entity": "sprint",
+          "id": "210690bc-5dc0-4213-8871-24ac98493d36",
+          "t": 1796940398
+        },
+        {
+          "op": "import",
+          "entity": "dataset",
+          "source": "cloud-migration",
+          "t": 1796940398
+        }
+      ],
+      "schemaVersion": 1
+    }
+  }
+}

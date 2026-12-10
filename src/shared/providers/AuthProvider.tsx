@@ -198,6 +198,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSession('signedIn', u.uid)
     setRestoreTimedOut(false)
     setNotice(null)
+    // §8.1's announcement has been read by now: cleared, so the next sign-out by choice changes the live region again.
+    setAnnouncement(null)
     setSettledByRestoreWithHint(!interactive && previous === 'restoring' && hintAtLoadRef.current === true)
     if (interactive) setInteractiveSignIns((n) => n + 1)
     if (isPendingCurrentFor(u.uid)) writeAcceptanceRecord(u, () => setSetupFailed(true))
