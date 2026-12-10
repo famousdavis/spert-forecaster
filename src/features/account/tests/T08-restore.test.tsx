@@ -189,3 +189,24 @@ describe('L-12: with no hint, a late settle runs §6.2\'s steps', () => {
   })
 })
 
+
+describe('C-16: a release-day restore of a v0.55.1 "local, signed in" session ends its Connect AI pairing', () => {
+  async function restoreWith(oldMode: string) {
+    localStorage.setItem('spert_tos_accepted_version', TOS_VERSION)
+    localStorage.setItem('spert_acct:oldMode', oldMode)
+    const events: string[] = []
+    const off = syncBus.subscribe((e) => { events.push(e.type) })
+    await page.load(true)
+    await page.report(A)
+    off()
+    return events.filter((t) => t === 'ai:session-teardown').length
+  }
+
+  it('oldMode local-signed-in: the pairing ends at the first settle', async () => {
+    expect([await restoreWith('local-signed-in'), ctx.current!.status]).toEqual([1, 'signedIn'])
+  })
+
+  it('control: a restore after any other old mode keeps it (no teardown)', async () => {
+    expect([await restoreWith('cloud'), ctx.current!.status]).toEqual([0, 'signedIn'])
+  })
+})
