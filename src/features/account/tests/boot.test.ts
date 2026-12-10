@@ -81,6 +81,17 @@ describe('the boot phase', () => {
     expect(after2['spert_tos_write_pending']).toBeUndefined()
   })
 
+  it('writes each record only where absent: a second tab booting at once never changes what the first recorded', () => {
+    // The other tab passed the marker check too and wrote its records first, from the same inputs or older ones.
+    localStorage.setItem('spert_acct:oldMode', 'local-signed-in')
+    localStorage.setItem('spert_acct:tosPending', '{"uid":"u","version":"v"}')
+    localStorage.setItem('spert-storage-mode', 'cloud')
+    localStorage.setItem('spert_tos_accepted_version', TOS_VERSION)
+    runBootPhase()
+    expect(localStorage.getItem('spert_acct:oldMode')).toBe('local-signed-in')
+    expect(localStorage.getItem('spert_acct:tosPending')).toBe('{"uid":"u","version":"v"}')
+  })
+
   it('never throws, and a marker it could not write leaves no record (the next load retries)', () => {
     localStorage.setItem('spert-storage-mode', 'cloud')
     const err = vi.spyOn(console, 'error').mockImplementation(() => {})
