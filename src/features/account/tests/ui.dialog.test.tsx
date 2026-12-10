@@ -122,6 +122,9 @@ describe('T7: the chip (§4)', () => {
     expect([c.hidden, c.getAttribute('data-sf-account')]).toEqual([false, '1'])
     await open()
     expect(dialog()).toBeNull()
+    // ...and nothing opens later, when the restore settles (the click was never taken).
+    await report(null)
+    expect([dialog(), chip().getAttribute('aria-label')]).toEqual([null, 'Sign in'])
   })
 
   it('signed out and signed in: names from the module, aria-haspopup="dialog", the same one button throughout', async () => {

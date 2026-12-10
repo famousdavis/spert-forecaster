@@ -27,8 +27,8 @@ interface TermsDialogProps {
  * the backdrop and Cancel cancel, and show nothing. It blocks the page; the popup opens only after the person agrees.
  *
  * Mounted only while shown (each appearance is a fresh mount, so the box starts unticked). Focus opens on Cancel, the
- * safer default, and goes back to the sign-in button that opened it. Its Escape and Tab run in the capture phase and
- * stop there, so the Account dialog beneath it never sees those keys. Portalled to the body, so it is never inside the
+ * safer default, and goes back to the sign-in button that opened it. Its keys run in the capture phase, first; the
+ * Account dialog beneath it suspends its own while it is open. Portalled to the body, so it is never inside the
  * Account dialog's or a notice's box.
  */
 export function TermsDialog({ onAccept, onCancel }: TermsDialogProps) {
@@ -44,12 +44,10 @@ export function TermsDialog({ onAccept, onCancel }: TermsDialogProps) {
   const onKey = useCallback((e: KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.preventDefault()
-      e.stopPropagation()
       onCancel()
       return
     }
     if (e.key !== 'Tab') return
-    e.stopPropagation()
     const items = [...(dialogRef.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input') ?? [])]
     const first = items[0]
     const last = items[items.length - 1]

@@ -64,7 +64,8 @@ export function AccountDialog({ open, onClose, returnFocusTo }: AccountDialogPro
     else if (!busy) onClose()
   }, [unsent, resolveUnsent, busy, onClose])
 
-  useDialogFocus(shown, () => titleRef.current, returnFocusTo)
+  // Focus goes back to the chip on close (useDialogFocus); the title takes it at each opening (useAccountDialogKeys).
+  useDialogFocus(shown, () => null, returnFocusTo)
   useScrollLock(shown)
   useAccountDialogKeys(dialogRef, titleRef, shown, onEscape, control.termsOpen, signedIn)
 
