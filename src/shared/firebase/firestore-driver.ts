@@ -26,6 +26,7 @@ import {
 } from 'firebase/firestore'
 import { toast } from 'sonner'
 import { db } from './config'
+import { trackWrite, type WriteKind } from '@/features/account/lib/writeRegistry'
 import { COLLECTIONS, type FirestoreProjectDoc, type FirestoreSettingsDoc } from './types'
 import { sanitizeForFirestore, stripFirestoreFields } from './firestore-sanitize'
 import { SAVE_FAILED_TEXT } from './firestore-errors'
@@ -127,10 +128,18 @@ const pendingPrefChanges = new Map<string, { projectId: string; field: ProjectPr
 // second write to the same key can be issued before the first one settles.
 const inFlightSaves = new Map<string, number>()
 
+/** The registry's kind and project for a debounce key (ACCT26 K8): `project:{id}`, `settings`, `projectPrefs`. */
+function writeMeta(key: string): { kind: WriteKind; projectId?: string } {
+  if (key.startsWith('project:')) return { kind: 'project', projectId: key.slice('project:'.length) }
+  if (key === 'settings') return { kind: 'settings' }
+  if (key === PREFS_SAVE_KEY) return { kind: 'prefs' }
+  return { kind: 'other' }
+}
+
 async function runSave(key: string, saveFn: () => Promise<void>): Promise<void> {
   inFlightSaves.set(key, (inFlightSaves.get(key) ?? 0) + 1)
   try {
-    await saveFn()
+    await trackWrite(writeMeta(key), saveFn())
   } finally {
     // ⚠️ In `finally`, not on success only. The SDK settles a refused write's
     // promise BEFORE it dispatches the rollback snapshot (listeners run via
@@ -208,6 +217,20 @@ export async function flushProjectSave(projectId: string): Promise<void> {
   pendingSaveTimers.delete(key)
   pendingSaveFns.delete(key)
   if (pending) await sendReportingFailure(key, pending.saveFn, pending.onError)
+}
+
+/**
+ * The writes still waiting out their debounce, unsent (ACCT26 §8.1, K8): their projects, and whether a settings or
+ * tile-colour write waits too. For a hold at a sign-out, which must name them WITHOUT sending them.
+ */
+export function debouncedWrites(): { projectIds: string[]; other: boolean } {
+  const projectIds: string[] = []
+  let other = false
+  for (const key of pendingSaveTimers.keys()) {
+    if (key.startsWith('project:')) projectIds.push(key.slice('project:'.length))
+    else other = true
+  }
+  return { projectIds, other }
 }
 
 /** Cancel all pending debounced writes without executing them. */
@@ -394,7 +417,7 @@ export function saveProject(
  * re-orphaned the project.
  */
 export async function saveProjectUpdateImmediate(projectId: string, data: FirestoreProjectDoc): Promise<void> {
-  await writeProjectWithoutOwnership(projectId, data)
+  await trackWrite({ kind: 'project', projectId }, writeProjectWithoutOwnership(projectId, data))
 }
 
 /** The masked write both update paths send: every allowlisted key but owner and members. */
@@ -411,10 +434,15 @@ async function writeProjectWithoutOwnership(projectId: string, data: FirestorePr
 }
 
 /** Save a project document immediately (no debounce). For creation and migration. */
-export async function saveProjectImmediate(projectId: string, data: FirestoreProjectDoc): Promise<void> {
+export async function saveProjectImmediate(
+  projectId: string,
+  data: FirestoreProjectDoc,
+  opts: { move?: boolean } = {},
+): Promise<void> {
   if (!db) return
   const ref = doc(db, COLLECTIONS.projects, projectId)
-  await setDoc(ref, sanitizeForFirestore(data))
+  // ACCT26 (I7): the upload's own create is a `move`, never holdable; its upload record covers it.
+  await trackWrite({ kind: opts.move ? 'move' : 'create', projectId }, setDoc(ref, sanitizeForFirestore(data)))
 }
 
 /**
@@ -436,7 +464,7 @@ export async function readProjectFromServer(projectId: string): Promise<Firestor
 export async function deleteProject(projectId: string): Promise<void> {
   if (!db) return
   const ref = doc(db, COLLECTIONS.projects, projectId)
-  await deleteDoc(ref)
+  await trackWrite({ kind: 'delete', projectId }, deleteDoc(ref))
 }
 
 type QueryScope = 'owned' | 'editor' | 'viewer'
