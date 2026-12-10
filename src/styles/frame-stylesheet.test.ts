@@ -15,8 +15,8 @@ const HERE = import.meta.dirname
 const SRC = join(HERE, '..')
 const VENDORED = join(HERE, 'spert-frame.css')
 const GLOBALS = join(SRC, 'app', 'globals.css')
-/** The canonical file's md5 at spert-suite-docs be37884, --sf-version "4" (FRAME26 v4: the About page, .sf-about). */
-const CANONICAL_MD5 = '7f8e40a37b008027e06123fe13e1b2f8'
+/** The canonical file's md5 at spert-suite-docs d980d84, --sf-version "5" (v5: ACCT26 C14, the inline mark .sf-mark--inline). */
+const CANONICAL_MD5 = '75b9b3d3d26eedb13c7040a56ba7e74d'
 
 const files = (dir: string): string[] =>
   readdirSync(dir).flatMap((n) => { const p = join(dir, n); return statSync(p).isDirectory() ? files(p) : [p] })
@@ -26,8 +26,8 @@ describe('the vendored frame stylesheet', () => {
     expect(createHash('md5').update(readFileSync(VENDORED)).digest('hex')).toBe(CANONICAL_MD5)
   })
 
-  it('declares version "4"', () => {
-    expect(readFileSync(VENDORED, 'utf8')).toMatch(/--sf-version: "4";/)
+  it('declares version "5"', () => {
+    expect(readFileSync(VENDORED, 'utf8')).toMatch(/--sf-version: "5";/)
   })
 
   it('is imported exactly once, by globals.css, unlayered (no layer() on the import)', () => {

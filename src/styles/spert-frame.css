@@ -10,7 +10,7 @@
    Each app sets --app-grad-light and --app-grad-dark to its HDR26 title gradient. */
 
 :root {
-  --sf-version: "4";
+  --sf-version: "5";
   --sf-col-max: 1600px;
   --sf-gutter: 32px;
   --sf-bar-h: 56px;
@@ -79,6 +79,9 @@
 .sf-mark { font-size: 12px; line-height: 0; font-weight: 400; color: var(--sf-text-muted); -webkit-text-fill-color: var(--sf-text-muted);
   vertical-align: 9px; margin: 0 2px 0 1px; }
 .sf-mark--tm { font-size: 10px; vertical-align: 11px; margin: 0 0 0 1px; }
+/* v5 (ACCT26 C14): a mark in running text (account words, banners, notices) is 0.6 em of its line, raised 0.4 em, as
+   on the About page. The 12 / 9 px mark above is the brand title's only. Two classes, so it beats .sf-mark--tm too. */
+.sf-mark.sf-mark--inline { font-size: 0.6em; vertical-align: 0.4em; }
 .sf-tagline { margin: 0; flex: 0 1 auto; min-width: 0; font: italic 400 13px/18px var(--sf-font); color: var(--sf-text-muted);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-top: 3px; }
 .sf-utils { margin-left: auto; flex: none; display: flex; align-items: center; gap: 8px; }
