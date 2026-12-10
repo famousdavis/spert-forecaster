@@ -52,6 +52,7 @@ async function signOut(uid: string) {
 const open = () => seenRef.current?.offer
 
 beforeEach(() => {
+  interactive = 0
   cleanup()
   localStorage.clear()
   sessionStorage.clear()
@@ -73,6 +74,12 @@ describe('after an interactive sign-in (§7.2)', () => {
   it('never for leftovers: other people\'s projects only reach the line and "Review…"', async () => {
     await settle('uid-a', 'interactive')
     expect(useCandidatesStore.getState().summary?.counted).toBe(2)
+    expect(open()?.open).toBe(false)
+  })
+
+  it('a restore (not interactive) never opens it for touched projects', async () => {
+    markTouched('p-mine')
+    await settle('uid-a', 'restore')
     expect(open()?.open).toBe(false)
   })
 

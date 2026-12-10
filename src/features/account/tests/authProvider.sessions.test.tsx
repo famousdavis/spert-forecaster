@@ -220,6 +220,15 @@ describe('the three sign-outs (§8) and a change of person (§6.2)', () => {
     expect([H.replace.mock.calls.length, H.signOut.mock.calls.length, useProjectStore.getState().projects.map((p) => p.id)]).toEqual([1, 1, ['own']])
   })
 
+  it('the announcement is cleared at the next signed-in settle, so a second sign-out by choice changes the live region again', async () => {
+    await settledA()
+    await act(async () => { await ctx.current!.signOutByChoice() })
+    await settle()
+    expect(ctx.current!.announcement).not.toBeNull()
+    await report(A)
+    expect([ctx.current!.status, ctx.current!.announcement]).toEqual(['signedIn', null])
+  })
+
   it('by choice with a failed write: I9\'s question, and "Keep" holds the project for the account (I3)', async () => {
     await settledA()
     void trackWrite({ kind: 'project', projectId: 'p1' }, Promise.reject(new Error('offline'))).catch(() => {})

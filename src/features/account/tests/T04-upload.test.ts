@@ -16,6 +16,7 @@ import { endSession } from '../lib/sessionEnd'
 import { withAccountLock } from '../lib/lock'
 import { projectFingerprint } from '../lib/fingerprint'
 import { prefsNotCarriedText } from '../lib/words'
+import { dropOrphanKeptRecords } from '../lib/sessionSteps'
 
 const UID = 'uid-alice'
 const P = project('p-local', 'Harbor')
@@ -105,7 +106,7 @@ describe('I7: one account project per browser project with unchanged content', (
     fake.state.failSettingsReads = false
     const retried = await retryPendingMoves(UID)
     expect(retried.map((r) => r.status)).toEqual(['moved'])
-    expect(created()).toHaveLength(1)
+    expect([created().length, fake.state.updates]).toEqual([1, []])
     await listing()
     expect(browserProjects()).toEqual([])
     expect(JSON.parse(localStorage.getItem('spert_acct:movedLine')!)).toMatchObject({ n: 1 })
@@ -190,5 +191,22 @@ describe('K4, K3, P7', () => {
     expect(r).toMatchObject({ status: 'moved', prefsRefused: true })
     expect(prefsNotCarriedText(1)).toBe("The color and archive of 1 project didn't come along: your account has reached its limit of 1,000.")
     expect(lsEntries('spert_acct:upload:')).toHaveLength(1)
+  })
+})
+
+describe('whose store it is, and P5', () => {
+  it('spert-data awaiting its decision, or holding an account\'s view, has no candidates (I1)', async () => {
+    localStorage.setItem('spert_acct:legacyDecide', '1')
+    expect((await listing()).candidates).toEqual([])
+    localStorage.removeItem('spert_acct:legacyDecide')
+    localStorage.setItem('spert-data', JSON.stringify({ state: { projects: [P], sprints: [], cloudAccountId: 'uid-bob' }, version: 0 }))
+    expect((await listing()).candidates).toEqual([])
+  })
+
+  it('P5: a kept record of any account whose browser copy is gone goes; one whose copy is here stays', () => {
+    putRecord('uid-bob', 'local', 'gone', { accountId: 'a', at: 1, fp: 'x', state: 'kept', name: 'Gone' })
+    putRecord('uid-bob', 'local', 'p-local', { accountId: 'b', at: 1, fp: 'x', state: 'kept', name: 'Harbor' })
+    dropOrphanKeptRecords()
+    expect(lsEntries('spert_acct:upload:').map(([k]) => k)).toEqual(['spert_acct:upload:uid-bob:local:p-local'])
   })
 })

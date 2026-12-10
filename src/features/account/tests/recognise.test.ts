@@ -81,3 +81,16 @@ describe('rung (c): createdAt, _originRef and name (v0.54.8\'s re-id\'d copies)'
     expect(await view(rows)).toEqual([])
   })
 })
+
+describe('rung (c) needs all three: createdAt, _originRef and name', () => {
+  it('a row differing in any one of them is no rung (the project is a counted candidate)', async () => {
+    const base = { owner: ALICE, members: {}, name: 'Twin', unitOfMeasure: 'points', createdAt: 'C1', _originRef: 'origin-1', sprints: [] }
+    const browser = [{ id: 'b1', name: 'Twin', unitOfMeasure: 'points', createdAt: 'C1' }]
+    localStorage.setItem('spert-data', JSON.stringify({ state: { projects: browser, sprints: [], _originRef: 'origin-1', _changeLog: [], cloudAccountId: '' }, version: 0 }))
+    for (const change of [{ createdAt: 'C2' }, { _originRef: 'other' }, { name: 'Twin 2' }]) {
+      for (const k of Object.keys(localStorage)) if (k.startsWith('spert_acct:upload:')) localStorage.removeItem(k)
+      expect(await view(new Map([['acct-x', { ...base, ...change }]]))).toEqual([['Twin', true, false]])
+    }
+    expect(await view(new Map([['acct-x', base]]))).toEqual([])
+  })
+})

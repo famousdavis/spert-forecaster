@@ -101,6 +101,17 @@ describe('every legacy verdict, against the captured stores', () => {
     expect(identifyLegacy(ALICE, rows).kept.map((k) => [k.id, k.label])).toEqual([[p.id, 'differs']])
   })
 
+  it('the project\'s own updatedAt later than the account row\'s is evidence; a missing one is not', () => {
+    const rows = adopt('v0551-cloud-loaded')
+    const st = JSON.parse(localStorage.getItem('spert-data')!)
+    const [a, b] = st.state.projects
+    st.state.projects[0] = { ...a, name: `${a.name} (renamed here)`, updatedAt: '2027-02-01T00:00:00.000Z' }
+    st.state.projects[1] = { ...b, name: `${b.name} (renamed here)`, updatedAt: undefined }
+    localStorage.setItem('spert-data', JSON.stringify(st))
+    decideLegacyStore({ uid: ALICE }, 5000)
+    expect(identifyLegacy(ALICE, rows).kept.map((k) => [k.id, k.label])).toEqual([[a.id, 'differs']])
+  })
+
   it('unreadable: a record that cannot be parsed, and a row with no id, are neither listed nor counted, and stay', async () => {
     localStorage.setItem(`spert_acct:legacy:${ALICE}:1`, '{not json')
     localStorage.setItem(`spert_acct:legacy:${ALICE}:2`, JSON.stringify({ origin: 'later', at: 2, raw: JSON.stringify({ state: { projects: [{ name: 'no id' }], sprints: [] } }) }))

@@ -60,6 +60,14 @@ describe('W-Q2 at a move: an EMPTY account attribution is filled, each field alo
   })
 })
 
+describe('nothing to fill with, nothing written', () => {
+  it('an empty browser attribution writes no attribution field', async () => {
+    seedBrowserSettings({ ...BROWSER, exportName: '', exportId: '' })
+    await move('p1')
+    expect(Object.keys(account()).filter((k) => k.startsWith('export'))).toEqual([])
+  })
+})
+
 describe('F6: the order is written only by a ticked move', () => {
   it('absent: seeded with the order shown, then the moved id appended; a second move appends again', async () => {
     const [r1] = await move('p1')
