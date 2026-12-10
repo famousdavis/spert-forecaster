@@ -128,14 +128,20 @@ describe('C1: a restore ended while its Terms read is in flight never settles', 
   it('"Continue without signing in": terminate() rejects the read a few ms later, and the late answer settles nothing', async () => {
     localStorage.setItem('spert-data', envelope(['own']))
     H.readMode = { kind: 'hold', ms: 0, version: '' }
+    // Firebase's signOut is a round trip: the read's rejection (5 ms after terminate) lands while it is still out,
+    // so the session is still Restoring when the late answer arrives and only the generation check stands between
+    // it and a settle.
+    H.signOut.mockImplementation(() => new Promise<void>((r) => setTimeout(() => { r(); void H.listener?.(null) }, 30)))
     await page.load(true)
     const handled = H.listener!(A) as Promise<void>
     await settle()
     expect(H.inFlight.size).toBe(1)
-    await act(async () => { await ctx.current!.continueWithoutSigningIn() })
+    const continued = act(async () => { await ctx.current!.continueWithoutSigningIn() })
+    await tick(15) // past the rejection, which the real `tos.ts` reads as "unreadable" (O8: let through)
     expect(H.replace).toHaveBeenCalledTimes(1)
     await act(async () => { await handled })
-    await tick(20) // past the rejection, which the real `tos.ts` reads as "unreadable" (O8: let through)
+    await continued
+    await tick(60)
     await settle()
     expect([ctx.current!.status, ctx.current!.user, localStorage.getItem('spert_acct:hint'), getPersistTarget(), inStore()])
       .toEqual(['signedOut', null, null, 'browser', ['own']])
