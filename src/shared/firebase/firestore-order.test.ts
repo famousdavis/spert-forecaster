@@ -61,8 +61,8 @@ describe('saveProjectOrder (F6: the person\'s reorder)', () => {
     const setDoc = vi.spyOn(fake.current, 'setDoc')
     let order = ['a', 'b']
     saveProjectOrder('u1', () => order)
-    order = ['b', 'a']
     saveProjectOrder('u1', () => order)
+    order = ['b', 'a'] // read when the timer fires
     await tick()
     expect(setDoc).toHaveBeenCalledTimes(1)
     expect(stored()).toEqual({ ...OTHERS, projectOrder: ['b', 'a'] })

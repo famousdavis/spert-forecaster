@@ -14,7 +14,8 @@ vi.mock('@/shared/firebase/config', async () => (await import('./acctFake')).con
 vi.mock('@/features/settings/components/ExportProjectsSection', () => ({ ExportProjectsSection: () => null }))
 vi.mock('@/shared/hooks/useTheme', () => ({ useTheme: () => ({ theme: 'light', effectiveTheme: 'light', setTheme: vi.fn() }) }))
 
-import { SETTINGS, fake, seedBrowserSettings } from './acctFake'
+import { SETTINGS, fake, project as acctProject, seedBrowser, seedBrowserSettings } from './acctFake'
+import { moveItems } from '../lib/upload'
 import { useSettingsStore } from '@/shared/state/settings-store'
 import { useProjectStore } from '@/shared/state/project-store'
 import { syncBus } from '@/shared/firebase/sync-bus'
@@ -226,6 +227,15 @@ describe('readAccountSettings', () => {
     expect([setDoc.mock.calls.length, accountDoc()]).toEqual([0, undefined])
   })
 
+  it('a second read for an account already read applies nothing (two effects racing)', async () => {
+    fake.docs.set(`${SETTINGS}/${UID}`, { trialCount: 25000 })
+    const second = readAccountSettings(UID, currentSessionEnd())
+    await readAccountSettings(UID, currentSessionEnd())
+    useSettingsStore.getState().setTrialCount(5000)
+    await second
+    expect(useSettingsStore.getState().trialCount).toBe(5000)
+  })
+
   it('a read answered after its session ended applies nothing', async () => {
     fake.docs.set(`${SETTINGS}/${UID}`, { trialCount: 25000 })
     const r = readAccountSettings(UID, currentSessionEnd())
@@ -286,5 +296,16 @@ describe('writes made on the person\'s behalf are shown (W-Q2 fill, a ticked mov
     noteAccountSettingsWritten(UID, { exportName: 'Filled', exportId: 'Other', trialCount: 5000 })
     expect([useSettingsStore.getState().exportName, useSettingsStore.getState().exportId, useSettingsStore.getState().trialCount])
       .toEqual(['Filled', 'Mine', 25000])
+  })
+})
+
+describe('a ticked move\'s settings write is shown (colour under the new id, the order)', () => {
+  it('read first: the moved project\'s colour and the account\'s new order appear at once', async () => {
+    await readAccountSettings(UID, currentSessionEnd())
+    seedBrowser([acctProject('p1', 'One')])
+    seedBrowserSettings({ projectPrefs: { p1: { color: 'purple' } } })
+    const [r] = await moveItems(UID, [{ src: 'local', id: 'p1' }], { shownOrder: () => ['a-1'] })
+    const id = (r as { accountId: string }).accountId
+    expect([useSettingsStore.getState().projectPrefs[id], useAccountHeld.getState().projectOrder]).toEqual([{ color: 'purple' }, ['a-1', id]])
   })
 })

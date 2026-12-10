@@ -43,6 +43,7 @@ import { getPersistTarget, resetPersistTargetForTests, setPersistTarget } from '
 import { resetSessionForTests, useSessionStore } from '../lib/session-store'
 import { reset as resetRegistry, trackWrite } from '../lib/writeRegistry'
 import { setGoHome } from '../lib/navigation'
+import { endSession } from '../lib/sessionEnd'
 import type { Project } from '@/shared/types'
 
 const A = { uid: 'uid-A', providerData: [{ providerId: 'google.com' }], displayName: 'Ada', email: 'a@example.com' } as unknown as User
@@ -86,6 +87,7 @@ async function signedOutPage() {
 }
 
 beforeEach(() => {
+  endSession() // each test is a new page: nothing of an earlier test's session writes any more
   localStorage.clear()
   sessionStorage.clear()
   resetPersistTargetForTests()

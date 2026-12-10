@@ -43,8 +43,9 @@ import { resetPersistTargetForTests, setPersistTarget } from '../lib/persistTarg
 import { resetSessionForTests } from '../lib/session-store'
 import { reset as resetRegistry } from '../lib/writeRegistry'
 import { setGoHome } from '../lib/navigation'
-import { useAccountHeld } from '../lib/accountHeld'
+import { accountHeldEditable, useAccountHeld } from '../lib/accountHeld'
 import { forgetAccountSettings } from '../lib/accountSettingsRead'
+import { endSession } from '../lib/sessionEnd'
 
 const user = (uid: string) => ({ uid, providerData: [{ providerId: 'google.com' }], displayName: uid, email: `${uid}@example.com` }) as unknown as User
 const A = user('uid-A')
@@ -69,8 +70,9 @@ const browserLog = () => (JSON.parse(localStorage.getItem('spert-data')!) as { s
 /** A page load: no hint → signed out at once; with the hint → restoring. The stores re-read as a page would. */
 async function load(withHint: boolean) {
   cleanup()
-  // A new page's memory is empty and has no session: reset with the target at 'account' and no session, so the reset
-  // itself is persisted nowhere.
+  // A new page's memory is empty and has no session: the old page's session is gone (endSession: nothing of it writes
+  // any more), and the reset is made with the target at 'account', so it is persisted nowhere.
+  endSession()
   resetSessionForTests(withHint ? 'restoring' : 'signedOut')
   setPersistTarget('account')
   useProjectStore.setState({ projects: [], sprints: [], _changeLog: [], _originRef: '' } as never)
@@ -181,6 +183,19 @@ describe('T2 (I4): sign in, out, in, out, then restore — this browser\'s own r
     expect(browserRecords()).toEqual(before)
     expect(useSettingsStore.getState().exportName).toBe('Browser Person')
     expect(useProjectStore.getState().projects.map((p) => p.name)).toEqual(['Own two', 'Own one'])
+  })
+})
+
+describe('the account\'s settings read belongs to its session', () => {
+  it('read in one session, read-only again in the next until its own read (the same account)', async () => {
+    await browserOwnState()
+    await signIn(A)
+    act(() => { useAccountHeld.setState({ readFor: 'uid-A' }) })
+    expect(accountHeldEditable()).toBe(true)
+    await signOutByChoice()
+    expect(accountHeldEditable()).toBe(true) // signed out: this browser's own
+    await signIn(A)
+    expect([ctx.current!.status, accountHeldEditable()]).toEqual(['signedIn', false])
   })
 })
 

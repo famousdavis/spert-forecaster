@@ -6,7 +6,6 @@ import { useProjectStore } from '@/shared/state/project-store'
 import type { ChangeLogEntry } from '@/shared/state/storage'
 import { changelogKey, lsJSON, lsSetJSON } from './keys'
 import { PROJECT_STORE_KEY } from './persistTarget'
-import { signedInUid } from './session-store'
 import { sessionGeneration } from './sessionEnd'
 
 /**
@@ -49,6 +48,6 @@ export function beginSessionLog(uid: string): void {
 // ended (the shared steps end it first) writes nothing more, so the removal at sign-out is final.
 useProjectStore.subscribe((state, prev) => {
   if (state._changeLog === prev._changeLog || active === null) return
-  if (active.gen !== sessionGeneration() || signedInUid() !== active.uid) return
+  if (active.gen !== sessionGeneration()) return
   lsSetJSON(changelogKey(active.uid), state._changeLog)
 })
