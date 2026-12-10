@@ -43,6 +43,7 @@ import { useCloudSync } from './useCloudSync'
 import { useAccountHeld } from '@/features/account/lib/accountHeld'
 import { resetSessionForTests } from '@/features/account/lib/session-store'
 import { setPersistTarget } from '@/features/account/lib/persistTarget'
+import { orderedBy } from '@/features/account/lib/accountOrder'
 
 const TS = '2026-01-01T00:00:00.000Z'
 const user = { uid: 'user-1' } as import('firebase/auth').User
@@ -128,5 +129,15 @@ describe('F6: the order', () => {
     await loaded()
     act(() => snapshot!(docs('a', 'b', 'c')))
     expect([vi.mocked(saveProjectOrder).mock.calls.length, vi.mocked(saveSettings).mock.calls.length]).toEqual([0, 0])
+  })
+})
+
+describe('orderedBy (pure)', () => {
+  const rows = ['a', 'b', 'c', 'd'].map((id) => ({ id }))
+  it('a stored id named twice keeps its first place', () => {
+    expect(orderedBy(rows, ['c', 'a', 'c']).map((r) => r.id)).toEqual(['c', 'a', 'b', 'd'])
+  })
+  it('unknown ids ignored; unnamed rows after, in their order', () => {
+    expect(orderedBy(rows, ['zz', 'd', 'yy', 'b']).map((r) => r.id)).toEqual(['d', 'b', 'a', 'c'])
   })
 })

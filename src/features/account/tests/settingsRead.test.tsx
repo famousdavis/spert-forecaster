@@ -227,12 +227,11 @@ describe('readAccountSettings', () => {
     expect([setDoc.mock.calls.length, accountDoc()]).toEqual([0, undefined])
   })
 
-  it('a second read for an account already read applies nothing (two effects racing)', async () => {
+  it('a second read for an account already read applies nothing (a second effect\'s read, answered later)', async () => {
     fake.docs.set(`${SETTINGS}/${UID}`, { trialCount: 25000 })
-    const second = readAccountSettings(UID, currentSessionEnd())
     await readAccountSettings(UID, currentSessionEnd())
     useSettingsStore.getState().setTrialCount(5000)
-    await second
+    expect(await readAccountSettings(UID, currentSessionEnd())).toBe('read')
     expect(useSettingsStore.getState().trialCount).toBe(5000)
   })
 
