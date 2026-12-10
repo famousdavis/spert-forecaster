@@ -27,10 +27,10 @@ export interface MoveSettingsWrite extends MaskedWrite { prefsRefused: boolean }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isNumbers = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === 'number')
-const isStrings = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === 'string')
+export const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string')
 
 /** The seven ordinary settings and the shape a browser value must have to fill one. */
-const FILLABLE: Record<string, (v: unknown) => boolean> = {
+export const FILLABLE: Record<string, (v: unknown) => boolean> = {
   autoRecalculate: (v) => typeof v === 'boolean',
   trialCount: (v) => typeof v === 'number' && Number.isFinite(v),
   defaultChartFontSize: (v) => typeof v === 'string',

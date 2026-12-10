@@ -28,7 +28,6 @@ vi.mock('@/shared/firebase/firestore-driver', () => ({
   cancelPendingSaves: vi.fn(),
   cancelPendingProjectSaves: vi.fn(),
   subscribeToUserProjects: vi.fn(),
-  loadSettings: vi.fn(),
   saveSettings: vi.fn(),
   flushPendingSaves: vi.fn(),
   isProjectSaveOutstanding: vi.fn(),
@@ -46,7 +45,6 @@ import {
   readProjectFromServer,
   deleteProject,
   subscribeToUserProjects,
-  loadSettings,
   isProjectSaveOutstanding,
   cancelPendingSaves,
   cancelPendingProjectSaves,
@@ -95,7 +93,6 @@ beforeEach(() => {
     projects: [], sprints: [], cloudDataLoaded: false, cloudLoadRetrying: false, cloudLoadError: null, viewingProjectId: null,
   })
   vi.mocked(loadProjects).mockResolvedValue(new Map())
-  vi.mocked(loadSettings).mockResolvedValue(null)
   vi.mocked(saveProjectImmediate).mockResolvedValue(undefined)
   vi.mocked(saveProjectUpdateImmediate).mockResolvedValue(undefined)
   vi.mocked(deleteProject).mockResolvedValue(undefined)

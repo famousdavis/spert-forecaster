@@ -18,6 +18,8 @@ import { readItem } from './items'
 import { listAllRecords, removeRecord } from './records'
 import { stopSync } from './syncStop'
 import { holdableIds, outstanding, reset as resetWriteRegistry, unholdable, waiting } from './writeRegistry'
+import { forgetAccountSettings } from './accountSettingsRead'
+import { projectPrefOf, type ProjectPref } from '@/shared/lib/project-prefs'
 
 /**
  * The account session's browser-side steps (ACCOUNT-CONTRACT §6.2, §8, §9.3; BUILD-SPEC §8), outside React so every
@@ -37,6 +39,11 @@ export interface UnsentRecord {
   heldAt: number
   project: unknown
   sprints: unknown[]
+  /**
+   * The project's tile colour and archive in the account at the hold (contract §3.4: per-item preferences follow held
+   * items). They travel with the held project when this account moves it, under the same cap (P7). Absent: none.
+   */
+  pref?: ProjectPref
 }
 
 export const unsentKey = (uid: string, heldId: string): string => `${UNSENT_PREFIX}${uid}:${heldId}`
@@ -53,6 +60,12 @@ export function unsentNow(): { ids: string[]; lost: boolean } {
   const wait = waiting()
   const lost = unholdable(list).some((e) => e.kind !== 'move') || wait.other
   return { ids: holdableIds(list, wait), lost }
+}
+
+/** The held project's colour and archive as the account's settings show them now (none until they have been read). */
+function prefAtHold(id: string): { pref?: ProjectPref } {
+  const pref = projectPrefOf(useSettingsStore.getState().projectPrefs, id)
+  return pref.color || pref.archived ? { pref: { ...pref } } : {}
 }
 
 /** Holds `ids` for `uid` from the project store: `spert_acct:unsent:{uid}:{heldId}`, a new id from `crypto`. */
@@ -74,6 +87,7 @@ export function holdForAccount(uid: string, ids: readonly string[], lostAlready 
       heldAt: now,
       project,
       sprints: s.sprints.filter((sp) => sp.projectId === id),
+      ...prefAtHold(id),
     }
     if (lsSetJSON(unsentKey(uid, crypto.randomUUID()), rec)) held++
     else lost = true
@@ -105,6 +119,9 @@ export function resetInMemory(): void {
   bumpSimulationGeneration()
   useProjectStore.getState().clearProjectsOnSignOut()
   resetAccountSettingsInMemory()
+  // Nothing of any account's settings has been read in the next session yet: its account-held settings are read-only
+  // until they are (BUILD-SPEC §7).
+  forgetAccountSettings()
 }
 
 /** Signed out: the stores read this browser's own records again (I4). */

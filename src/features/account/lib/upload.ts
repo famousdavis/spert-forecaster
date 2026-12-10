@@ -13,6 +13,7 @@ import { useProjectStore } from '@/shared/state/project-store'
 import { REASON_FAILED, REASON_UNREACHABLE, REASON_UNREADABLE } from '@/shared/lib/spert-account'
 import { readBrowserSettings } from './browserStore'
 import { moveSettingsWrite, type MaskedWrite } from './accountSettings'
+import { noteAccountSettingsWritten } from './accountSettingsRead'
 import { readItem, removeItem, type Item } from './items'
 import { withAccountLock } from './lock'
 import { addMovedLine, candidateKey, getRecord, listRecords, putRecord, removeRecord, type UploadRecord, type UploadSource } from './records'
@@ -116,7 +117,10 @@ async function ensureCreated(ctx: Ctx, b: Base, item: Item, rec: UploadRecord): 
 export async function writeSettingsMasked(uid: string, w: MaskedWrite, end: Promise<void>): Promise<'ok' | typeof SESSION_ENDED> {
   if (w.mask.length === 0) return 'ok'
   const wrote = await untilSessionEnds(setDoc(doc(requireDb(), COLLECTIONS.settings, uid), w.payload, { mergeFields: w.mask }), end)
-  return wrote === SESSION_ENDED ? SESSION_ENDED : 'ok'
+  if (wrote === SESSION_ENDED) return SESSION_ENDED
+  // What the page shows follows the account's settings (BUILD-SPEC §7): a fill, a moved colour, the order.
+  noteAccountSettingsWritten(uid, w.payload)
+  return 'ok'
 }
 
 /** A fresh server read of the account's settings document (`{}` when it has none). */

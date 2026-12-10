@@ -26,6 +26,7 @@ import {
   blurAndCommit, endConnectAi, isPendingCurrentFor, setTosPending, termsCheck, writeAcceptanceRecord,
 } from '@/features/account/lib/authSteps'
 import { resetInMemory, runSharedSteps, unsentNow, writeHint } from '@/features/account/lib/sessionSteps'
+import { beginSessionLog } from '@/features/account/lib/sessionLog'
 import { useLegacyDecision } from '@/features/account/hooks/useLegacyDecision'
 import { useSignedOutSettle } from '@/features/account/hooks/useSignedOutSettle'
 import { useSignOutByChoice } from '@/features/account/hooks/useSignOutByChoice'
@@ -196,6 +197,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     claimPendingInvitationsAndNotify(u)
     setUser(u)
     setSession('signedIn', u.uid)
+    beginSessionLog(u.uid)
     setRestoreTimedOut(false)
     setNotice(null)
     // §8.1's announcement has been read by now: cleared, so the next sign-out by choice changes the live region again.

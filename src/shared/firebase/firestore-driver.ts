@@ -11,7 +11,6 @@
 import {
   collection,
   doc,
-  getDoc,
   getDocs,
   getDocsFromServer,
   getDocFromServer,
@@ -96,16 +95,20 @@ export const SETTINGS_MERGE_FIELDS: (keyof FirestoreSettingsDoc)[] = [
   'autoRecalculate', 'trialCount', 'defaultChartFontSize',
   'defaultCustomPercentile', 'defaultCustomPercentile2',
   'defaultResultsPercentiles', 'distributionsEnabled',
+  // ACCT26 (contract §3.1): Export Attribution is the account's while signed in, saved with the seven.
+  'exportName', 'exportId',
 ]
 // `projectPrefs` is excluded, as `owner` and `members` are from the project guard: it is never
 // in SETTINGS_MERGE_FIELDS, so an ordinary settings save cannot touch the map. It is written
 // entry by entry, one FieldPath per (project id, field), by saveProjectPrefs and
 // uploadProjectPrefs below.
-type _SettingsWriteKey = Exclude<keyof FirestoreSettingsDoc, 'projectPrefs' | 'exportName' | 'exportId' | 'projectOrder'>
+// `projectOrder` likewise (ACCT26 F6): written alone, masked, by saveProjectOrder and a ticked move only.
+type _SettingsWriteKey = Exclude<keyof FirestoreSettingsDoc, 'projectPrefs' | 'projectOrder'>
 const _SETTINGS_WRITE_KEYS_GUARD: Record<_SettingsWriteKey, true> = {
   autoRecalculate: true, trialCount: true, defaultChartFontSize: true,
   defaultCustomPercentile: true, defaultCustomPercentile2: true,
   defaultResultsPercentiles: true, distributionsEnabled: true,
+  exportName: true, exportId: true,
 }
 void _SETTINGS_WRITE_KEYS_GUARD
 
@@ -133,6 +136,7 @@ function writeMeta(key: string): { kind: WriteKind; projectId?: string } {
   if (key.startsWith('project:')) return { kind: 'project', projectId: key.slice('project:'.length) }
   if (key === 'settings') return { kind: 'settings' }
   if (key === PREFS_SAVE_KEY) return { kind: 'prefs' }
+  if (key === ORDER_SAVE_KEY) return { kind: 'settings' }
   return { kind: 'other' }
 }
 
@@ -586,21 +590,34 @@ export function subscribeToUserProjects(
 
 // --- Settings operations ---
 
-/** Load user settings from Firestore. */
-export async function loadSettings(uid: string): Promise<FirestoreSettingsDoc | null> {
-  if (!db) return null
-  const ref = doc(db, COLLECTIONS.settings, uid)
-  const snap = await getDoc(ref)
-  return snap.exists() ? (snap.data() as FirestoreSettingsDoc) : null
-}
+// ACCT26: the account's settings are read once per account by `features/account/lib/accountSettingsRead.ts`, from the
+// server (getDocFromServer), in their own effect. The v0.21.0–v0.55.1 `loadSettings` (getDoc, after the first project
+// load) is gone.
 
-/** Save user settings (debounced). Uses mergeFields for symmetry with saveProject. */
-export function saveSettings(uid: string, data: FirestoreSettingsDoc): void {
+/**
+ * Save user settings (debounced). Uses mergeFields for symmetry with saveProject. `data` may be a reader, called when
+ * the timer fires, so the write carries the newest values (ACCT26: a W-Q2 fill shown meanwhile is not written over).
+ */
+export function saveSettings(uid: string, data: FirestoreSettingsDoc | (() => FirestoreSettingsDoc)): void {
   debouncedSave('settings', async () => {
     if (!db) return
     const ref = doc(db, COLLECTIONS.settings, uid)
-    const { payload, mask } = buildMergeWrite(sanitizeForFirestore(data), SETTINGS_MERGE_FIELDS)
+    const value = typeof data === 'function' ? data() : data
+    const { payload, mask } = buildMergeWrite(sanitizeForFirestore(value), SETTINGS_MERGE_FIELDS)
     await setDoc(ref, payload, { mergeFields: mask })
+  })
+}
+
+const ORDER_SAVE_KEY = 'projectOrder'
+
+/**
+ * The person's reorder, signed in (ACCT26 D24 F6): the shown list, written to `projectOrder` alone (masked; debounced
+ * under its own key). `readOrder` is called when the timer fires, so a run of drags writes once, the last order.
+ */
+export function saveProjectOrder(uid: string, readOrder: () => string[]): void {
+  debouncedSave(ORDER_SAVE_KEY, async () => {
+    if (!db) return
+    await setDoc(doc(db, COLLECTIONS.settings, uid), { projectOrder: readOrder() }, { mergeFields: ['projectOrder'] })
   })
 }
 

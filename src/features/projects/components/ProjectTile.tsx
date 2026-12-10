@@ -37,6 +37,7 @@ import {
 } from './dashboard-styles'
 import { TILE_TINT, TILE_TINT_ARCHIVED } from './tile-color-styles'
 import { ProjectColorButton, ProjectColorPopover } from './ProjectColorControl'
+import { useAccountHeldEditable } from '@/features/account/lib/accountHeld'
 
 interface ProjectTileProps {
   project: Project
@@ -141,6 +142,9 @@ export function ProjectTile({
   onDrop,
 }: ProjectTileProps) {
   const colorButtonRef = useRef<HTMLButtonElement>(null)
+  // ACCT26 (BUILD-SPEC §7, D24 F6): signed in, the colour, the archive and the order are the account's, and read-only
+  // until the account's settings have been read.
+  const locked = !useAccountHeldEditable()
   const tint = (archived ? TILE_TINT_ARCHIVED : TILE_TINT)[color ?? 'none']
   return (
     <li
@@ -166,7 +170,7 @@ export function ProjectTile({
       <div className={NAME_ROW}>
         {/* The only draggable element (D4: reordering is by drag, by the grip). */}
         <span
-          draggable
+          draggable={!locked}
           title="Drag to reorder"
           aria-hidden="true"
           className={GRIP}
@@ -221,7 +225,7 @@ export function ProjectTile({
           <PencilIconButton onClick={() => onEdit(project)} ariaLabel={`Edit ${project.name}`} title="Edit project" />
           <CloneIconButton onClick={() => onClone(project)} ariaLabel={`Clone ${project.name}`} title="Clone project" />
           {!archived && (
-            <ArchiveIconButton variant="archive" onClick={() => onArchive(project)} ariaLabel={`Archive ${project.name}`} title="Archive project" />
+            <ArchiveIconButton variant="archive" onClick={() => onArchive(project)} ariaLabel={`Archive ${project.name}`} title="Archive project" disabled={locked} />
           )}
           <ProjectColorButton
             projectName={project.name}
@@ -229,6 +233,7 @@ export function ProjectTile({
             open={colorOpen}
             buttonRef={colorButtonRef}
             onOpenChange={onColorOpenChange}
+            disabled={locked}
           />
         </div>
         {/* Beside the row, not inside it: the actions bar is unpositioned, so the tile is the
@@ -240,7 +245,7 @@ export function ProjectTile({
           // ABOVE_OPEN: v0.48.2's shared base has no z-index of its own, so without it a click on
           // Unarchive lands on the name button's ::after and opens Sprint History.
           <div className={cn(STAY, ABOVE_OPEN)}>
-            <ArchiveIconButton variant="unarchive" onClick={() => onUnarchive(project)} ariaLabel={`Unarchive ${project.name}`} title="Unarchive project" />
+            <ArchiveIconButton variant="unarchive" onClick={() => onUnarchive(project)} ariaLabel={`Unarchive ${project.name}`} title="Unarchive project" disabled={locked} />
           </div>
         )}
       </div>

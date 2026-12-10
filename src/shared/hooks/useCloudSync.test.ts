@@ -26,7 +26,6 @@ vi.mock('@/shared/firebase/firestore-driver', () => ({
   cancelPendingSaves: vi.fn(),
   cancelPendingProjectSaves: vi.fn(),
   subscribeToUserProjects: vi.fn(),
-  loadSettings: vi.fn(),
   saveSettings: vi.fn(),
   flushPendingSaves: vi.fn(),
   isProjectSaveOutstanding: vi.fn(),
@@ -58,7 +57,6 @@ import {
   readProjectFromServer,
   deleteProject,
   subscribeToUserProjects,
-  loadSettings,
   isProjectSaveOutstanding,
   cancelPendingSaves,
   SAVE_DEBOUNCE_MS,
@@ -133,7 +131,6 @@ beforeEach(() => {
   vi.mocked(saveProjectUpdateImmediate).mockResolvedValue(undefined)
   vi.mocked(deleteProject).mockResolvedValue(undefined)
   vi.mocked(readProjectFromServer).mockResolvedValue(null)
-  vi.mocked(loadSettings).mockResolvedValue(null)
   vi.mocked(isProjectSaveOutstanding).mockReturnValue(false)
 
   // Capture snapshot callback WITHOUT firing it so tests control when docMetaRef

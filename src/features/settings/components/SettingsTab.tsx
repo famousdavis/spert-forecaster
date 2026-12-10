@@ -11,12 +11,10 @@ import { useTheme, type Theme } from '@/shared/hooks/useTheme'
 import { MIN_PERCENTILE, MAX_PERCENTILE, SELECTABLE_PERCENTILES } from '@/features/forecast/constants'
 import { cn } from '@/lib/utils'
 import { ExportProjectsSection } from './ExportProjectsSection'
+import { ExportAttributionSection } from './ExportAttributionSection'
+import { useAccountHeldEditable } from '@/features/account/lib/accountHeld'
 
-const sectionHeaderClass = 'text-lg font-semibold text-spert-blue mb-4'
-const labelClass = 'text-sm font-semibold text-spert-text-secondary dark:text-gray-300'
-const descriptionClass = 'text-xs text-spert-text-muted dark:text-gray-400 mt-0.5'
-const selectClass = 'p-2 text-sm border border-spert-border dark:border-gray-600 rounded bg-white dark:bg-gray-700 text-spert-text dark:text-gray-100 cursor-pointer'
-const inputClass = 'p-2 text-sm border border-spert-border dark:border-gray-600 rounded bg-white dark:bg-gray-700 text-spert-text dark:text-gray-100 w-20'
+import { descriptionClass, inputClass, labelClass, sectionHeaderClass, selectClass } from './settingsStyles'
 
 const THEME_OPTIONS: { value: Theme; label: string }[] = [
   { value: 'light', label: 'Light' },
@@ -63,15 +61,14 @@ export function SettingsTab() {
     setDefaultResultsPercentiles,
     distributionsEnabled,
     setDistributionsEnabled,
-    exportName,
-    setExportName,
-    exportId,
-    setExportId,
     suppressLocalStorageWarning,
     setSuppressLocalStorageWarning,
   } = useSettingsStore()
 
   const { theme, setTheme } = useTheme()
+  // ACCT26 (BUILD-SPEC §7): signed in, every setting the account holds is read-only until the account's settings have
+  // been read. The local-storage caution and the theme are this device's, never disabled.
+  const locked = !useAccountHeldEditable()
 
   // A3 — buffer the two custom-percentile inputs locally and commit on blur.
   // The store setter clamps via Math.max(1, Math.min(99, Math.round(value))),
@@ -141,6 +138,7 @@ export function SettingsTab() {
               type="checkbox"
               id="autoRecalculate"
               checked={autoRecalculate}
+              disabled={locked}
               onChange={(e) => setAutoRecalculate(e.target.checked)}
               className="mt-1 rounded border-gray-300 dark:border-gray-500 cursor-pointer"
             />
@@ -163,6 +161,7 @@ export function SettingsTab() {
               <select
                 id="trialCount"
                 value={trialCount}
+                disabled={locked}
                 onChange={(e) => setTrialCount(Number(e.target.value) as TrialCount)}
                 className={selectClass}
               >
@@ -217,6 +216,7 @@ export function SettingsTab() {
               <select
                 id="defaultFontSize"
                 value={defaultChartFontSize}
+                disabled={locked}
                 onChange={(e) => setDefaultChartFontSize(e.target.value as ChartFontSize)}
                 className={selectClass}
               >
@@ -247,6 +247,7 @@ export function SettingsTab() {
                   <button
                     key={p}
                     type="button"
+                    disabled={locked}
                     onClick={() => handleToggleResultsPercentile(p)}
                     className={cn(
                       'px-3 py-1 text-xs font-medium rounded-full border cursor-pointer transition-colors duration-150',
@@ -274,6 +275,7 @@ export function SettingsTab() {
                 min={MIN_PERCENTILE}
                 max={MAX_PERCENTILE}
                 value={percentile1Draft}
+                disabled={locked}
                 onChange={(e) => setPercentile1Draft(e.target.value)}
                 onFocus={() => { isFocused1Ref.current = true }}
                 onBlur={() => {
@@ -305,6 +307,7 @@ export function SettingsTab() {
                 min={MIN_PERCENTILE}
                 max={MAX_PERCENTILE}
                 value={percentile2Draft}
+                disabled={locked}
                 onChange={(e) => setPercentile2Draft(e.target.value)}
                 onFocus={() => { isFocused2Ref.current = true }}
                 onBlur={() => {
@@ -343,7 +346,7 @@ export function SettingsTab() {
                       type="checkbox"
                       id={checkboxId}
                       checked={isChecked}
-                      disabled={isLastChecked}
+                      disabled={isLastChecked || locked}
                       onChange={() => handleToggleDistribution(d)}
                       className="mt-1 rounded border-gray-300 dark:border-gray-500 cursor-pointer disabled:cursor-not-allowed"
                     />
@@ -400,43 +403,7 @@ export function SettingsTab() {
       </section>
 
       {/* Export Attribution */}
-      <section>
-        <h3 className={sectionHeaderClass}>Export Attribution</h3>
-        <p className={`${descriptionClass} mb-4`}>
-          Identify yourself on exported files. These fields are included in JSON exports for traceability.
-        </p>
-        <div className="space-y-4">
-          <div>
-            <label htmlFor="exportName" className={`${labelClass} block mb-1`}>
-              Name
-            </label>
-            <input
-              id="exportName"
-              type="text"
-              value={exportName}
-              onChange={(e) => setExportName(e.target.value)}
-              placeholder="e.g., Jane Smith"
-              autoComplete="name"
-              maxLength={100}
-              className={`${selectClass} w-full max-w-[400px]`}
-            />
-          </div>
-          <div>
-            <label htmlFor="exportId" className={`${labelClass} block mb-1`}>
-              Identifier
-            </label>
-            <input
-              id="exportId"
-              type="text"
-              value={exportId}
-              onChange={(e) => setExportId(e.target.value)}
-              placeholder="e.g., student ID, email, or team name"
-              maxLength={100}
-              className={`${selectClass} w-full max-w-[400px]`}
-            />
-          </div>
-        </div>
-      </section>
+      <ExportAttributionSection />
 
       {/* Export Projects */}
       <ExportProjectsSection />

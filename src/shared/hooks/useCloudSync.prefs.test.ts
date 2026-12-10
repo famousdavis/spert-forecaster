@@ -5,7 +5,7 @@
 // v0.50.0: useCloudSync hands a tile colour or archive change to the per-entry prefs write, under
 // the signed-in user, even before the first cloud load (prefs events are not `project:` events, so
 // holdBeforeBaseline lets them through; the cloud-loading panel covers every control that emits
-// one until then). The cloud's map replaces the local one on the first load, `{}` included. The
+// one until then). The account's map is read with its settings (ACCT26: settingsRead.test.tsx). The
 // unload flush and the teardown cancel reach the prefs buffer through flushPendingSaves and
 // cancelPendingSaves (firestore-prefs.test.ts proves both drain or empty it).
 
@@ -13,7 +13,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { renderHook, act, waitFor } from '@testing-library/react'
 import { useProjectStore } from '@/shared/state/project-store'
 import { useSettingsStore } from '@/shared/state/settings-store'
-import type { FirestoreProjectDoc, FirestoreSettingsDoc, SyncEvent } from '@/shared/firebase/types'
+import type { FirestoreProjectDoc, SyncEvent } from '@/shared/firebase/types'
 
 const mutableAuth = vi.hoisted(() => ({ currentUser: { uid: 'user-1' } as import('firebase/auth').User | null }))
 
@@ -26,7 +26,6 @@ vi.mock('@/shared/firebase/firestore-driver', () => ({
   cancelPendingSaves: vi.fn(),
   cancelPendingProjectSaves: vi.fn(),
   subscribeToUserProjects: vi.fn(),
-  loadSettings: vi.fn(),
   saveSettings: vi.fn(),
   saveProjectPrefs: vi.fn(),
   flushPendingSaves: vi.fn(),
@@ -39,7 +38,6 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
 import {
   loadProjects,
-  loadSettings,
   saveProjectPrefs,
   saveSettings,
   subscribeToUserProjects,
@@ -50,15 +48,6 @@ import { syncBus } from '@/shared/firebase/sync-bus'
 import { useCloudSync } from './useCloudSync'
 
 const user = { uid: 'user-1' } as import('firebase/auth').User
-const SEVEN: FirestoreSettingsDoc = {
-  autoRecalculate: true,
-  trialCount: 10000,
-  defaultChartFontSize: 'medium',
-  defaultCustomPercentile: 85,
-  defaultCustomPercentile2: 50,
-  defaultResultsPercentiles: [50, 80],
-  distributionsEnabled: ['lognormal'],
-}
 let bus: ((event: SyncEvent) => void) | undefined
 
 beforeEach(() => {
@@ -68,7 +57,6 @@ beforeEach(() => {
   useProjectStore.setState({ projects: [], sprints: [], cloudDataLoaded: false, cloudAccountId: '', viewingProjectId: null })
   useSettingsStore.setState({ projectPrefs: {}, _isCloudUpdate: false })
   vi.mocked(loadProjects).mockResolvedValue(new Map<string, FirestoreProjectDoc>())
-  vi.mocked(loadSettings).mockResolvedValue(null)
   vi.mocked(subscribeToUserProjects).mockImplementation(() => () => {})
   vi.mocked(syncBus.subscribe).mockImplementation((handler) => {
     bus = handler as (e: SyncEvent) => void
@@ -112,20 +100,5 @@ describe('prefs:save', () => {
   })
 })
 
-describe('the first load', () => {
-  it("replaces the local map with the cloud's", async () => {
-    useSettingsStore.setState({ projectPrefs: { stale: { color: 'blue' } } })
-    vi.mocked(loadSettings).mockResolvedValue({ ...SEVEN, projectPrefs: { p1: { archived: true } } })
-    renderHook(() => useCloudSync(user))
-    await waitFor(() => expect(useProjectStore.getState().cloudDataLoaded).toBe(true))
-    expect(useSettingsStore.getState().projectPrefs).toEqual({ p1: { archived: true } })
-  })
-
-  it("replaces it with {} when the cloud's settings document has no map", async () => {
-    useSettingsStore.setState({ projectPrefs: { stale: { color: 'blue' } } })
-    vi.mocked(loadSettings).mockResolvedValue({ ...SEVEN })
-    renderHook(() => useCloudSync(user))
-    await waitFor(() => expect(useProjectStore.getState().cloudDataLoaded).toBe(true))
-    expect(useSettingsStore.getState().projectPrefs).toEqual({})
-  })
-})
+// The account's settings read (and its colours and archive) moved to useAccountSettingsRead (ACCT26 BUILD-SPEC §7):
+// tested in src/features/account/tests/settingsRead.test.tsx.

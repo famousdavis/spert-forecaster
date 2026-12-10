@@ -12,6 +12,7 @@ vi.mock('@/shared/firebase/config', async () => (await import('./acctFake')).con
 import { SETTINGS, fake, project, seedBrowser, seedBrowserSettings } from './acctFake'
 import { moveItems } from '../lib/upload'
 import { moveSettingsWrite } from '../lib/accountSettings'
+import { fillHeldAttribution } from '../lib/settle'
 
 const UID = 'uid-alice'
 const BROWSER = {
@@ -81,5 +82,16 @@ describe('F6: the order is written only by a ticked move', () => {
     fake.docs.set(`${SETTINGS}/${UID}`, { projectOrder: ['z-9'] })
     const [r] = await move('p1')
     expect(account().projectOrder).toEqual(['z-9', (r as { accountId: string }).accountId])
+  })
+})
+
+describe('F6: nothing writes the order at a settle', () => {
+  it('W-Q2\'s fill at the first settle writes the empty attribution only, never an order', async () => {
+    localStorage.setItem(`spert_acct:legacy:${UID}:1`, JSON.stringify({
+      origin: 'boot', at: 1, raw: JSON.stringify({ state: { projects: [], sprints: [], _originRef: 'o', _changeLog: [], cloudAccountId: '' }, version: 0 }),
+      settingsRaw: JSON.stringify({ state: { exportName: 'Held Name', exportId: '', trialCount: 50000 }, version: 0 }),
+    }))
+    expect(await fillHeldAttribution(UID)).toBe('done')
+    expect(account()).toEqual({ exportName: 'Held Name' })
   })
 })

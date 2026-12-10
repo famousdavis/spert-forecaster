@@ -5,6 +5,7 @@
 import { create } from 'zustand'
 import { persist, type PersistStorage } from 'zustand/middleware'
 import { projectStorage } from '@/features/account/lib/persistTarget'
+import { accountHeldEditable } from '@/features/account/lib/accountHeld'
 import type { Project, Sprint, ProductivityAdjustment, Milestone, ForecastInputs } from '@/shared/types'
 import { STORAGE_KEY, getWorkspaceId, currentStorageRef, appendChangeLogEntry, type ChangeLogEntry } from './storage'
 import { APP_VERSION } from '@/shared/constants'
@@ -486,6 +487,9 @@ export const useProjectStore = create<ProjectState>()(
       },
 
       reorderProjects: (projectIds) => {
+        // ACCT26 (D24 F6): signed in, the order is the account's, and cannot change before the account's settings
+        // have been read (accountHeld.ts).
+        if (!accountHeldEditable()) return
         set((state) => {
           const projectMap = new Map(state.projects.map((p) => [p.id, p]))
           return {
@@ -494,11 +498,13 @@ export const useProjectStore = create<ProjectState>()(
               .filter((p): p is Project => p !== undefined),
           }
         })
-        // Emits NO cloud save (Brief 40, B3). The cloud has no order field, so a
-        // save per project wrote nothing new — but each one rewrote the project
-        // from this store a moment later, overwriting a collaborator's change
-        // made just after the drag. Order is per device: the persisted store,
-        // which useCloudSync's order-preserving merge keeps.
+        // Never a project save (Brief 40, B3): each one rewrote the project from
+        // this store a moment later, overwriting a collaborator's change made
+        // just after the drag. ACCT26 (D24 F6): the order event instead. Signed
+        // in, the sync writes the shown list to the account's `projectOrder`
+        // alone (masked), so ids no longer rows are pruned; signed out nothing
+        // listens, and the order is this browser store's array order.
+        if (!get()._isCloudUpdate) syncBus.emit({ type: 'order:save' })
       },
 
       setViewingProjectId: (id) => set({ viewingProjectId: id }),

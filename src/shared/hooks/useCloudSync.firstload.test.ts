@@ -26,7 +26,6 @@ vi.mock('@/shared/firebase/firestore-driver', () => ({
   cancelPendingSaves: vi.fn(),
   cancelPendingProjectSaves: vi.fn(),
   subscribeToUserProjects: vi.fn(),
-  loadSettings: vi.fn(),
   saveSettings: vi.fn(),
   flushPendingSaves: vi.fn(),
   isProjectSaveOutstanding: vi.fn(),
@@ -36,7 +35,7 @@ vi.mock('@/shared/firebase/sync-bus', () => ({ syncBus: { subscribe: vi.fn(() =>
 vi.mock('@/shared/firebase/config', () => ({ auth: mutableAuth }))
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }))
 
-import { loadProjects, loadSettings, subscribeToUserProjects, isProjectSaveOutstanding, saveProject } from '@/shared/firebase/firestore-driver'
+import { loadProjects, subscribeToUserProjects, isProjectSaveOutstanding, saveProject } from '@/shared/firebase/firestore-driver'
 import { syncBus } from '@/shared/firebase/sync-bus'
 import { toast } from 'sonner'
 import { useCloudSync, loadErrorCode } from './useCloudSync'
@@ -61,7 +60,6 @@ beforeEach(() => {
   mutableAuth.currentUser = user
   useProjectStore.setState({ projects: [], sprints: [], cloudDataLoaded: false, cloudLoadRetrying: false, cloudLoadError: null })
   loadTimes = []
-  vi.mocked(loadSettings).mockResolvedValue(null)
   vi.mocked(isProjectSaveOutstanding).mockReturnValue(false)
   vi.mocked(subscribeToUserProjects).mockImplementation(() => () => {})
   vi.mocked(syncBus.subscribe).mockImplementation(() => () => {})

@@ -20,6 +20,8 @@ import { reset as resetRegistry } from '../lib/writeRegistry'
 import { markers } from '../components/UploadDialog'
 import { setPersistTarget } from '../lib/persistTarget'
 import { unsentChangesTo } from '@/shared/lib/spert-account'
+import { useSettingsStore } from '@/shared/state/settings-store'
+import { SETTINGS } from './acctFake'
 
 const UID = 'uid-alice'
 const SRC = project('acct-1', 'Kiln Plan')
@@ -33,6 +35,7 @@ function holdOne(role: 'editor' | 'viewer' | undefined): string {
 }
 
 beforeEach(() => {
+  useSettingsStore.setState({ projectPrefs: {} })
   setPersistTarget('account') // signed in: the project store persists nowhere, as in a session
   localStorage.clear()
   fake.reset()
@@ -71,6 +74,48 @@ describe('held unsent changes', () => {
   it('held for one account only: another account never lists it', async () => {
     holdOne(undefined)
     expect((await listCandidates('uid-bob', new Map())).candidates).toEqual([])
+  })
+})
+
+describe('contract §3.4: a held project\'s colour and archive travel with it (item 4\'s fix)', () => {
+  const accountSettings = () => fake.docs.get(`${SETTINGS}/${UID}`) as Record<string, unknown> | undefined
+  const heldRecord = () => lsEntries(`spert_acct:unsent:${UID}:`)[0][1] as { pref?: unknown }
+
+  it('the hold records them from the account\'s settings as shown, and the move writes them under the new id', async () => {
+    useSettingsStore.setState({ projectPrefs: { 'acct-1': { color: 'teal', archived: true }, other: { color: 'pink' } } })
+    const heldId = holdOne(undefined)
+    expect(heldRecord().pref).toEqual({ color: 'teal', archived: true })
+    useSettingsStore.setState({ projectPrefs: {} }) // the next session's memory: the record alone carries them
+    const [r] = await moveItems(UID, [{ src: 'unsent', id: heldId }])
+    const accountId = (r as { accountId: string; prefsRefused: boolean }).accountId
+    expect([(r as { prefsRefused: boolean }).prefsRefused, (accountSettings()!.projectPrefs as Record<string, unknown>)[accountId]])
+      .toEqual([false, { color: 'teal', archived: true }])
+  })
+
+  it('a project with none holds none, and its move writes none', async () => {
+    useSettingsStore.setState({ projectPrefs: { other: { color: 'pink' } } })
+    const heldId = holdOne(undefined)
+    expect('pref' in heldRecord()).toBe(false)
+    await moveItems(UID, [{ src: 'unsent', id: heldId }])
+    expect(accountSettings()!.projectPrefs).toBeUndefined()
+  })
+
+  it('P7: under the account\'s cap of 1,000 entries; refused, the move still goes ahead and says so', async () => {
+    useSettingsStore.setState({ projectPrefs: { 'acct-1': { color: 'blue' } } })
+    const heldId = holdOne(undefined)
+    const full = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`x${i}`, { color: 'slate' }]))
+    fake.docs.set(`${SETTINGS}/${UID}`, { projectPrefs: full })
+    const [r] = await moveItems(UID, [{ src: 'unsent', id: heldId }])
+    expect([r.status, (r as { prefsRefused: boolean }).prefsRefused, Object.keys(accountSettings()!.projectPrefs as object).length])
+      .toEqual(['moved', true, 1000])
+  })
+
+  it('an unreadable colour in a held record is dropped, never written', async () => {
+    const heldId = holdOne(undefined)
+    const key = lsEntries(`spert_acct:unsent:${UID}:`)[0][0]
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), pref: { color: 'plaid', archived: 'yes' } }))
+    await moveItems(UID, [{ src: 'unsent', id: heldId }])
+    expect(accountSettings()!.projectPrefs).toBeUndefined()
   })
 })
 

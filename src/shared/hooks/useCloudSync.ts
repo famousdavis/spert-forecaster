@@ -18,9 +18,9 @@ import {
   deleteProject,
   cancelPendingSaves,
   subscribeToUserProjects,
-  loadSettings,
   saveSettings,
   saveProjectPrefs,
+  saveProjectOrder,
   flushPendingSaves,
   isProjectSaveOutstanding,
   cancelPendingProjectSaves,
@@ -42,7 +42,6 @@ import {
   firestoreDocToProject,
   firestoreDocToSprints,
   settingsToFirestoreDoc,
-  firestoreDocToSettings,
 } from '@/shared/firebase/firestore-converters'
 import type { FirestoreProjectDoc, SyncEvent } from '@/shared/firebase/types'
 import { guardCloudProjectDoc, type CloudLoadRule } from '@/shared/firebase/cloud-load-guard'
@@ -50,6 +49,8 @@ import type { Project, Sprint } from '@/shared/types'
 import { getWorkspaceId } from '@/shared/state/storage'
 import { registerSyncStop } from '@/features/account/lib/syncStop'
 import { addFlusher, addPendingPeek } from '@/features/account/lib/writeRegistry'
+import { setAccountOrder } from '@/features/account/lib/accountHeld'
+import { applyAccountOrder } from '@/features/account/lib/accountOrder'
 
 /** A document the cloud load set something aside in: its id, its name if it has one, and why. */
 export interface CloudLoadNote {
@@ -144,6 +145,8 @@ function applyCloudView(merged: CloudMergeResult, roles: Record<string, ProjectA
   const store = useProjectStore.getState()
   if (merged.changed) store.replaceProjectsFromCloud(merged.projects, merged.sprints, roles)
   else store.setProjectRoles(roles)
+  // ACCT26 (D24 F6): the account's stored order, once its settings have been read; rows it does not name follow.
+  applyAccountOrder()
 }
 
 /**
@@ -468,16 +471,8 @@ export function useCloudSync(user: User | null) {
         console.error('Releasing writes held during the first cloud load failed:', err)
       }
 
-      try {
-        const settingsDoc = await loadSettings(uid)
-        if (cancelled || auth?.currentUser?.uid !== uid) return
-        if (settingsDoc) {
-          const settings = firestoreDocToSettings(settingsDoc)
-          useSettingsStore.getState().replaceSettingsFromCloud(settings)
-        }
-      } catch (err) {
-        console.error('Initial cloud settings load failed:', err)
-      }
+      // ACCT26 (BUILD-SPEC §7): the account's settings are read in their own effect (useAccountSettingsRead), once
+      // per account, from the server; not here.
 
       // Pitfall #88: cloudDataLoaded means the project baseline SUCCEEDED
       // (Brief 40). !cancelled: if setup() is suspended at an await when the
@@ -717,9 +712,16 @@ export function useCloudSync(user: User | null) {
           break
         }
         case 'settings:save': {
-          const settingsState = useSettingsStore.getState()
-          const doc = settingsToFirestoreDoc(settingsState)
-          saveSettings(currentUser.uid, doc)
+          // Read when the timer fires: the newest values, a W-Q2 fill shown meanwhile included.
+          saveSettings(currentUser.uid, () => settingsToFirestoreDoc(useSettingsStore.getState()))
+          break
+        }
+        case 'order:save': {
+          // ACCT26 (D24 F6): the person's reorder. The shown list is the account's order now; its write prunes ids that
+          // are no longer rows.
+          const order = () => useProjectStore.getState().projects.map((p) => p.id)
+          setAccountOrder(order())
+          saveProjectOrder(currentUser.uid, order)
           break
         }
         case 'prefs:save': {

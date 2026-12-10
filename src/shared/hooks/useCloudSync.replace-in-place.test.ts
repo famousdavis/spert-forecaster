@@ -64,7 +64,6 @@ vi.mock('@/shared/firebase/firestore-driver', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/firebase/firestore-driver')>()),
   loadProjects: vi.fn(),
   subscribeToUserProjects: vi.fn(() => () => {}),
-  loadSettings: vi.fn(async () => null),
   saveSettings: vi.fn(),
   saveProjectPrefs: vi.fn(),
 }))

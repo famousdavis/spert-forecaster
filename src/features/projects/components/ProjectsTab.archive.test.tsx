@@ -30,6 +30,7 @@ import { loadSampleProject } from '../lib/sample-project'
 import { useImportState } from '../hooks/useImportState'
 import { useProjectStore } from '@/shared/state/project-store'
 import { useSettingsStore } from '@/shared/state/settings-store'
+import { useAccountHeld } from '@/features/account/lib/accountHeld'
 import { useSessionStore } from '@/features/account/lib/session-store'
 import { buildProjectSubsetExport } from '../lib/export-project'
 import type { ProjectAccess } from '@/shared/state/project-access'
@@ -56,6 +57,8 @@ function renderTab(
   opts: { onViewHistory?: (id: string) => void; mode?: 'local' | 'cloud'; roles?: Record<string, ProjectAccess> } = {},
 ) {
   useSessionStore.setState({ status: (opts.mode ?? 'local') === 'cloud' ? 'signedIn' : 'signedOut', uid: 'u1' })
+  // ACCT26: signed in, the account's settings have been read (else colour and archive are read-only).
+  useAccountHeld.setState({ readFor: 'u1', projectOrder: null })
   useProjectStore.setState({ projects, sprints: [], cloudDataLoaded: true, projectRoles: opts.roles ?? {} })
   useSettingsStore.setState({ projectPrefs: prefs, _isCloudUpdate: false })
   function Harness() {

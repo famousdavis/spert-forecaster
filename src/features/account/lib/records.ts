@@ -7,7 +7,8 @@ import {
   DISMISSED_PREFIX, MOVED_LINE_KEY, UNSENT_PREFIX, UPLOAD_PREFIX, lsJSON, lsKeys, lsRemove, lsSetJSON,
 } from './keys'
 import { readMovedLine } from './movedLine'
-import { isReadableProject } from './browserStore'
+import { isReadableProject, prefOf } from './browserStore'
+import type { ProjectPref } from '@/shared/lib/project-prefs'
 
 /**
  * The account's records in this browser (ACCOUNT-CONTRACT §7.1, §7.4, §8.1; BUILD-SPEC §1): upload records, held
@@ -101,7 +102,11 @@ export function pendingForAnyUid(src: UploadSource, id: string): boolean {
 // ── Held unsent changes (§8.1, D12) ──────────────────────────────────────────────────────────────────────────────
 
 /** As `sessionSteps.ts` holds them: the whole project and its sprints, from the page's memory. */
-export interface HeldUnsent { sourceId: string; name: string; shared: boolean; heldAt: number; project: Project; sprints: Sprint[] }
+export interface HeldUnsent {
+  sourceId: string; name: string; shared: boolean; heldAt: number; project: Project; sprints: Sprint[]
+  /** Its colour and archive in the account at the hold (contract §3.4), read as `prefOf` reads a settings record. */
+  pref?: ProjectPref
+}
 
 function asUnsent(v: unknown): HeldUnsent | null {
   if (!isObj(v) || !isReadableProject(v.project)) return null
@@ -110,7 +115,8 @@ function asUnsent(v: unknown): HeldUnsent | null {
   const sprints = (Array.isArray(v.sprints) ? v.sprints : []).filter(
     (s): s is Sprint => isObj(s) && typeof s.id === 'string',
   )
-  return { sourceId, name: typeof name === 'string' ? name : '', shared, heldAt, project: v.project, sprints }
+  const pref = prefOf({ projectPrefs: { [v.project.id]: v.pref } }, v.project.id)
+  return { sourceId, name: typeof name === 'string' ? name : '', shared, heldAt, project: v.project, sprints, ...(pref ? { pref } : {}) }
 }
 
 export function getUnsent(uid: string, heldId: string): HeldUnsent | null {
