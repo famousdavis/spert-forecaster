@@ -1,0 +1,16 @@
+{
+  "release": "v0.55.1",
+  "sha": "c619ac0d646523ca10cb44e1a063b39a8563fc46",
+  "state": "invitation landing on an empty browser: arrived at /?invite=<token>, never signed in; the invitation hook switched the mode to cloud (empty store) and the token waits in sessionStorage",
+  "how": "Set the jsdom URL to /?invite=tok-synthetic-7f3a, then imported the real inviteCapture (module-load capture to sessionStorage) and useInvitationLanding; mounted it inside AuthProvider > StorageProvider; faked auth reported null; the hook's first effect stripped the URL (router.replace faked onto history.replaceState) and called useStorageModeStore.setMode(cloud) because the project store was empty. next/navigation faked (useSearchParams from window.location). Faked edges (edges.ts): firebase/auth onAuthStateChanged; @/shared/firebase/auth signInWithGoogle/signOut; firebase/firestore doc/getDoc/setDoc/serverTimestamp (tos.ts); firestore-driver network functions against an in-memory synthetic server; profileWrites; claimPendingInvitationsAndNotify.",
+  "script": "capture/v0.55.1/src/__capture__/v0551-invitation-landing-empty-browser.capture.test.tsx",
+  "edgeCalls": [
+    "auth:onAuthStateChanged(null)"
+  ],
+  "localStorage": {
+    "spert-storage-mode": "cloud"
+  },
+  "sessionStorage": {
+    "spert_invite_token": "tok-synthetic-7f3a"
+  }
+}
