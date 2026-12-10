@@ -3,8 +3,8 @@
 // See LICENSE file in the project root for full license text.
 
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
-import { storage } from './storage'
+import { persist, type PersistStorage } from 'zustand/middleware'
+import { settingsStorage } from '@/features/account/lib/persistTarget'
 import { type ChartFontSize, DEFAULT_CHART_FONT_SIZE, type DistributionType } from '@/shared/types/burn-up'
 import { DEFAULT_TRIAL_COUNT, DEFAULT_SELECTED_PERCENTILES, SELECTABLE_PERCENTILES } from '@/features/forecast/constants'
 import { syncBus } from '@/shared/firebase/sync-bus'
@@ -274,18 +274,9 @@ export const useSettingsStore = create<SettingsState>()(
         const stored = persisted && typeof persisted === 'object' ? (persisted as Partial<SettingsState>) : {}
         return { ...current, ...stored, projectPrefs: sanitizeProjectPrefs(stored.projectPrefs) }
       },
-      storage: {
-        getItem: (name) => {
-          const str = storage.getItem(name)
-          return str ? JSON.parse(str) : null
-        },
-        setItem: (name, value) => {
-          storage.setItem(name, JSON.stringify(value))
-        },
-        removeItem: (name) => {
-          storage.removeItem(name)
-        },
-      },
+      // ACCT26 (v0.56.0): routed by the session. Signed out, the browser's settings; restoring and signed in, only the
+      // per-device fields reach the browser record (persistTarget.ts, BUILD-SPEC §3).
+      storage: settingsStorage as unknown as PersistStorage<SettingsState>,
     }
   )
 )

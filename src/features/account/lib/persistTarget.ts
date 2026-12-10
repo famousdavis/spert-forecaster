@@ -1,0 +1,199 @@
+// Copyright (C) 2026 William W. Davis, MSPM, PMP. All rights reserved.
+// Licensed under the GNU General Public License v3.0.
+// See LICENSE file in the project root for full license text.
+
+import type { PersistStorage, StorageValue } from 'zustand/middleware'
+import { runBootPhase } from './boot'
+import { awaitsLegacyDecision, hasHint, legacyKey, legacyPrefix, lsGet, lsKeys, lsJSON, lsSet, lsSetJSON } from './keys'
+
+/**
+ * Where the two persisted stores read and write (ACCT26, v0.56.0; BUILD-SPEC §3). One project store and one settings
+ * store serve every screen; their `persist` storage is routed by the SESSION, never by a mode:
+ *
+ * - `'browser'` (settled signed out, or no Firebase): `spert-data` and `spert-settings`, this browser's own.
+ * - `'account'` (restoring with the hint, and signed in): the project store persists NOWHERE (no account cache, so
+ *   nothing of an account outlives its session, I8); the settings store reads and writes only its per-device fields
+ *   in the browser record. So no write of a signed-in session ever reaches this browser's own projects or settings
+ *   (I4, I12).
+ *
+ * The initial target is `'account'` exactly when the boot phase's hint is present and Firebase is configured, so a
+ * page restoring a session never puts this browser's projects in memory (I10). It is read lazily, after the boot phase.
+ *
+ * Two guards in the browser route (contract §3.3, D24; Rev-ACCT-FC-C-03, F2):
+ * - a `spert-data` awaiting auth's first report (`legacyDecide`) is never shown and never written;
+ * - a `spert-data` holding a `cloudAccountId` (only a v0.55.1 tab still open writes one now) is an account's view: it
+ *   is moved aside, for that account only, and never shown signed out. If the move fails, it is neither shown nor
+ *   written over.
+ */
+
+// The boot phase runs here, at this module's evaluation, so it has run before either store hydrates through it.
+if (typeof window !== 'undefined') runBootPhase()
+
+export type PersistTarget = 'browser' | 'account'
+
+/**
+ * The build has Firebase config: the same two values `config.ts`'s `isFirebaseAvailable` checks, read here directly
+ * (Next.js inlines `NEXT_PUBLIC_*` at build), so this module does not depend on the Firebase SDK's initialisation.
+ */
+export function firebaseConfigured(): boolean {
+  return typeof window !== 'undefined' && !!process.env.NEXT_PUBLIC_FIREBASE_API_KEY && !!process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID
+}
+
+let target: PersistTarget | null = null
+
+export function getPersistTarget(): PersistTarget {
+  if (target === null) target = firebaseConfigured() && hasHint() ? 'account' : 'browser'
+  return target
+}
+
+export function setPersistTarget(next: PersistTarget): void {
+  target = next
+}
+
+/** Tests only: forget the target, so the next read decides it again from the hint. */
+export function resetPersistTargetForTests(): void {
+  target = null
+}
+
+// ── The project store: `spert-data` ──────────────────────────────────────────────────────────────────────────────
+
+export const PROJECT_STORE_KEY = 'spert-data'
+
+/** The persisted fields (`partialize`): an empty browser store keeps only this browser's `_originRef`. */
+export interface PersistedProjects {
+  projects: unknown[]
+  sprints: unknown[]
+  _originRef: string
+  _changeLog: unknown[]
+  cloudAccountId: string
+}
+
+type Envelope = StorageValue<Partial<PersistedProjects>>
+
+function parseEnvelope(raw: string | null): Envelope | null {
+  if (raw === null) return null
+  try {
+    const v = JSON.parse(raw) as Envelope | null
+    return v !== null && typeof v === 'object' ? v : null
+  } catch {
+    return null
+  }
+}
+
+function originOf(env: Envelope | null): string {
+  const o = env?.state?._originRef
+  return typeof o === 'string' ? o : ''
+}
+
+export function emptyBrowserStore(originRef: string): Envelope {
+  return { state: { projects: [], sprints: [], _originRef: originRef, _changeLog: [], cloudAccountId: '' }, version: 0 }
+}
+
+function cloudAccountIdOf(env: Envelope | null): string {
+  const id = env?.state?.cloudAccountId
+  return typeof id === 'string' ? id : ''
+}
+
+/** A legacy record as the router and the decision write it (BUILD-SPEC §1). */
+export interface LegacyRecord {
+  origin: 'boot' | 'later'
+  at: number
+  raw: string
+  settingsRaw?: string
+}
+
+/**
+ * Moves a `spert-data` string aside for `uid` (`origin: 'later'`), unless a record of that uid already holds the same
+ * bytes. Returns false when storage refused the record: the caller then leaves `spert-data` as it is.
+ */
+export function moveAsideForAccount(uid: string, raw: string, origin: LegacyRecord['origin'], now = Date.now(), settingsRaw?: string): boolean {
+  for (const k of lsKeys(legacyPrefix(uid))) {
+    const r = lsJSON<LegacyRecord>(k)
+    if (r && r.raw === raw && r.settingsRaw === settingsRaw) return true
+  }
+  const rec: LegacyRecord = { origin, at: now, raw, ...(settingsRaw === undefined ? {} : { settingsRaw }) }
+  const key = legacyKey(uid, now)
+  if (!lsSetJSON(key, rec)) return false
+  return lsGet(key) === JSON.stringify(rec)
+}
+
+/**
+ * Makes `spert-data` safe to show and write as this browser's own: true when it is (or has just been made) the
+ * browser's own; false when it must stay unshown and unwritten (awaiting a decision, or an account view that could not
+ * be moved aside).
+ */
+function browserStoreUsable(now: number): boolean {
+  if (awaitsLegacyDecision()) return false
+  const raw = lsGet(PROJECT_STORE_KEY)
+  const env = parseEnvelope(raw)
+  const uid = cloudAccountIdOf(env)
+  if (raw === null || uid === '') return true
+  if (!moveAsideForAccount(uid, raw, 'later', now)) return false
+  return lsSetJSON(PROJECT_STORE_KEY, emptyBrowserStore(originOf(env)))
+}
+
+export const projectStorage: PersistStorage<Partial<PersistedProjects>> = {
+  getItem: (name) => {
+    if (typeof window === 'undefined' || getPersistTarget() === 'account') return null
+    if (!browserStoreUsable(Date.now())) return emptyBrowserStore(originOf(parseEnvelope(lsGet(name))))
+    return parseEnvelope(lsGet(name))
+  },
+  setItem: (name, value) => {
+    if (typeof window === 'undefined' || getPersistTarget() === 'account') return
+    if (!browserStoreUsable(Date.now())) {
+      console.error('[spert-account] this browser\'s store is held for a decision; the change is kept in memory only')
+      return
+    }
+    lsSet(name, JSON.stringify(value))
+  },
+  removeItem: () => {
+    // The browser store is never removed by the app (I4).
+  },
+}
+
+// ── The settings store: `spert-settings` ─────────────────────────────────────────────────────────────────────────
+
+export const SETTINGS_STORE_KEY = 'spert-settings'
+
+/** Settings that stay this device's whatever the session (contract §3.1): the local-storage caution switch. */
+export const PER_DEVICE_SETTINGS = ['suppressLocalStorageWarning'] as const
+
+type SettingsEnvelope = StorageValue<Record<string, unknown>>
+
+function perDeviceOnly(state: Record<string, unknown> | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const k of PER_DEVICE_SETTINGS) if (state && k in state) out[k] = state[k]
+  return out
+}
+
+function readSettings(name: string): SettingsEnvelope | null {
+  const v = lsJSON<SettingsEnvelope>(name)
+  return v !== null && typeof v === 'object' ? v : null
+}
+
+/** True while the browser record's account-held fields may be shown and written as this browser's own. */
+function browserSettingsUsable(): boolean {
+  return getPersistTarget() === 'browser' && !awaitsLegacyDecision()
+}
+
+export const settingsStorage: PersistStorage<Record<string, unknown>> = {
+  getItem: (name) => {
+    if (typeof window === 'undefined') return null
+    const env = readSettings(name)
+    if (browserSettingsUsable()) return env
+    return env ? { state: perDeviceOnly(env.state), version: env.version } : null
+  },
+  setItem: (name, value) => {
+    if (typeof window === 'undefined') return
+    if (browserSettingsUsable()) {
+      lsSet(name, JSON.stringify(value))
+      return
+    }
+    // Only the per-device fields reach the browser record; its account-held fields stay as they are.
+    const env = readSettings(name) ?? { state: {}, version: value.version }
+    lsSet(name, JSON.stringify({ ...env, state: { ...(env.state ?? {}), ...perDeviceOnly(value.state) } }))
+  },
+  removeItem: () => {
+    // The browser record is never removed by the app (I4).
+  },
+}

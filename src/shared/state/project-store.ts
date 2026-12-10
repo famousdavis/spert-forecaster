@@ -3,9 +3,10 @@
 // See LICENSE file in the project root for full license text.
 
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { persist, type PersistStorage } from 'zustand/middleware'
+import { projectStorage } from '@/features/account/lib/persistTarget'
 import type { Project, Sprint, ProductivityAdjustment, Milestone, ForecastInputs } from '@/shared/types'
-import { storage, STORAGE_KEY, getWorkspaceId, getStorageMode, appendChangeLogEntry, type ChangeLogEntry } from './storage'
+import { STORAGE_KEY, getWorkspaceId, getStorageMode, appendChangeLogEntry, type ChangeLogEntry } from './storage'
 import { auth } from '@/shared/firebase/config'
 import { APP_VERSION } from '@/shared/constants'
 import { type BurnUpConfig, DEFAULT_BURN_UP_CONFIG } from '@/shared/types/burn-up'
@@ -973,18 +974,9 @@ export const useProjectStore = create<ProjectState>()(
     }),
     {
       name: STORAGE_KEY,
-      storage: {
-        getItem: (name) => {
-          const value = storage.getItem(name)
-          return value ? JSON.parse(value) : null
-        },
-        setItem: (name, value) => {
-          storage.setItem(name, JSON.stringify(value))
-        },
-        removeItem: (name) => {
-          storage.removeItem(name)
-        },
-      },
+      // ACCT26 (v0.56.0): routed by the session, never by a mode. Signed out, `spert-data` is this browser's own
+      // store; restoring and signed in, the project store persists nowhere (persistTarget.ts, BUILD-SPEC §3).
+      storage: projectStorage as unknown as PersistStorage<ProjectState>,
       // Persist projects, sprints, and workspace reconciliation tokens
       partialize: (state) => ({
         projects: state.projects,
