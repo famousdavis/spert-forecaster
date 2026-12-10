@@ -8,24 +8,22 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { CloudLoadingPanel, PROJECT_DATA_TABS, awaitsFirstCloudLoad, errorReason } from './CloudLoadingPanel'
+import { CloudLoadingPanel, PROJECT_DATA_TABS, errorReason } from './CloudLoadingPanel'
+import { awaitsAccount } from '@/features/account/lib/session-store'
 
 afterEach(() => cleanup())
 
-const base = { mode: 'cloud' as const, authLoading: false, signedIn: true, cloudDataLoaded: false }
-
-describe('U-P1 awaitsFirstCloudLoad (known-bad: no gate)', () => {
-  it('waits in cloud mode until the first load has succeeded', () => {
-    expect(awaitsFirstCloudLoad(base)).toBe(true)
-    expect(awaitsFirstCloudLoad({ ...base, cloudDataLoaded: true })).toBe(false)
+describe('U-P1 awaitsAccount (ACCT26; known-bad: no gate)', () => {
+  it('waits signed in until the account\'s first load has succeeded, and while it is unreachable', () => {
+    expect(awaitsAccount('signedIn', 'loading')).toBe(true)
+    expect(awaitsAccount('signedIn', 'unreachable')).toBe(true)
+    expect(awaitsAccount('signedIn', 'ready')).toBe(false)
   })
-  it('waits while auth is still resolving in cloud mode', () => {
-    expect(awaitsFirstCloudLoad({ ...base, authLoading: true, signedIn: false })).toBe(true)
+  it('waits while restoring', () => {
+    expect(awaitsAccount('restoring', 'loading')).toBe(true)
   })
-  it('never waits in local mode, or when signed out with auth resolved', () => {
-    expect(awaitsFirstCloudLoad({ ...base, mode: 'local' })).toBe(false)
-    expect(awaitsFirstCloudLoad({ ...base, mode: 'local', authLoading: true })).toBe(false)
-    expect(awaitsFirstCloudLoad({ ...base, signedIn: false })).toBe(false)
+  it('never waits signed out', () => {
+    expect(awaitsAccount('signedOut', 'loading')).toBe(false)
   })
   it('gates the three project tabs and leaves Settings and About usable', () => {
     expect([...PROJECT_DATA_TABS].sort()).toEqual(['forecast', 'projects', 'sprint-history'])
@@ -88,9 +86,9 @@ describe('the panel buttons', () => {
 describe('U-P3 AppShell wiring (structural; known-bad: the panel unwired)', () => {
   const SOURCE = readFileSync(join(import.meta.dirname, 'AppShell.tsx'), 'utf8')
   // Anchored to whole lines (v0.50.2): unanchored, `{false && awaitingCloud && …}`,
-  // `{!awaitingCloud && …}` and `const awaitingCloud = false && awaitsFirstCloudLoad(…)` all passed.
+  // `{!awaitingCloud && …}` and `const awaitingCloud = false && awaitsFirstCloudLoad(…)` (now `awaitsAccount`) all passed.
   it('renders the panel instead of a project tab while the first load is outstanding', () => {
-    expect(SOURCE).toMatch(/^\s*const awaitingCloud = awaitsFirstCloudLoad\(\{ mode, authLoading, signedIn: !!user, cloudDataLoaded \}\)$/m)
+    expect(SOURCE).toMatch(/^\s*const awaitingCloud = awaitsAccount\(status, accountLoadOf\(\{ cloudDataLoaded, cloudLoadRetrying, cloudLoadError \}\)\)$/m)
     // v0.52.0: the frame keeps the heading row above the panel, so the gate is an `if` around the panel's body, and
     // the tabs' own bodies come only after it (the `switch`).
     expect(SOURCE).toMatch(/^\s*if \(awaitingCloud && PROJECT_DATA_TABS\.has\(activeTab\)\) \{$/m)
@@ -108,6 +106,6 @@ describe('U-P3 AppShell wiring (structural; known-bad: the panel unwired)', () =
   })
   it('CONTROL — the source was read, and a false claim fails', () => {
     expect(SOURCE.length).toBeGreaterThan(1000)
-    expect(SOURCE).not.toMatch(/awaitsFirstCloudLoad\(\{ mode: 'local'/)
+    expect(SOURCE).not.toMatch(/awaitsAccount\('signedOut'/)
   })
 })

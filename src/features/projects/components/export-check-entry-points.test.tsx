@@ -15,7 +15,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { act, render, screen, fireEvent, cleanup } from '@testing-library/react'
 
 vi.mock('@/shared/providers/AuthProvider', () => ({ useAuth: () => ({ user: null }) }))
-vi.mock('@/shared/hooks/useStorageMode', () => ({ useStorageMode: () => ({ mode: 'local', setMode: vi.fn() }) }))
 vi.mock('@/shared/firebase/firestore-driver', () => ({ loadOwnedProjectIds: vi.fn().mockResolvedValue(new Set()) }))
 vi.mock('@/shared/firebase/config', () => ({ auth: null }))
 vi.mock('@/shared/firebase/sync-bus', () => ({ syncBus: { emit: vi.fn(), subscribe: () => () => {} } }))

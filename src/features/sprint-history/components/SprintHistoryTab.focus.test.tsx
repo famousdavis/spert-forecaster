@@ -10,13 +10,13 @@ import { render, screen, fireEvent, cleanup, within } from '@testing-library/rea
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { SprintHistoryTab } from './SprintHistoryTab'
 import { useProjectStore } from '@/shared/state/project-store'
-import { useStorageModeStore } from '@/shared/state/storage-mode-store'
+import { useSessionStore } from '@/features/account/lib/session-store'
 import { PID, seedProject, sprints } from '@/shared/state/fixtures/bad-sprint-dates'
 
 const REAL = useProjectStore.getState()
 
 function setup(n: number) {
-  useStorageModeStore.setState({ mode: 'local' })
+  useSessionStore.setState({ status: 'signedOut', uid: null })
   useProjectStore.setState({
     projects: [seedProject()],
     sprints: sprints({}, n),

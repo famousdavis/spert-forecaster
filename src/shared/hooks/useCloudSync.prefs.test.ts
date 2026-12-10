@@ -80,7 +80,7 @@ const CHANGE: SyncEvent = { type: 'prefs:save', changes: [{ projectId: 'p1', fie
 
 describe('prefs:save', () => {
   it('goes to saveProjectPrefs (never saveSettings) with the uid, the pairs, and a reader of the CURRENT map', async () => {
-    renderHook(() => useCloudSync(user, 'cloud'))
+    renderHook(() => useCloudSync(user))
     await waitFor(() => expect(useProjectStore.getState().cloudDataLoaded).toBe(true))
     act(() => bus!(CHANGE))
     expect(vi.mocked(saveSettings)).not.toHaveBeenCalled()
@@ -94,7 +94,7 @@ describe('prefs:save', () => {
   it('is not held before the first cloud load', async () => {
     const pending = new Promise<Map<string, FirestoreProjectDoc>>(() => {})
     vi.mocked(loadProjects).mockReturnValue(pending)
-    renderHook(() => useCloudSync(user, 'cloud'))
+    renderHook(() => useCloudSync(user))
     await waitFor(() => expect(bus).toBeDefined())
     expect(useProjectStore.getState().cloudDataLoaded).toBe(false)
     act(() => bus!(CHANGE))
@@ -102,7 +102,7 @@ describe('prefs:save', () => {
   })
 
   it('pagehide and beforeunload flush the pending saves, prefs among them; unmount cancels them', async () => {
-    const { unmount } = renderHook(() => useCloudSync(user, 'cloud'))
+    const { unmount } = renderHook(() => useCloudSync(user))
     await waitFor(() => expect(useProjectStore.getState().cloudDataLoaded).toBe(true))
     window.dispatchEvent(new Event('pagehide'))
     window.dispatchEvent(new Event('beforeunload'))
@@ -116,7 +116,7 @@ describe('the first load', () => {
   it("replaces the local map with the cloud's", async () => {
     useSettingsStore.setState({ projectPrefs: { stale: { color: 'blue' } } })
     vi.mocked(loadSettings).mockResolvedValue({ ...SEVEN, projectPrefs: { p1: { archived: true } } })
-    renderHook(() => useCloudSync(user, 'cloud'))
+    renderHook(() => useCloudSync(user))
     await waitFor(() => expect(useProjectStore.getState().cloudDataLoaded).toBe(true))
     expect(useSettingsStore.getState().projectPrefs).toEqual({ p1: { archived: true } })
   })
@@ -124,7 +124,7 @@ describe('the first load', () => {
   it("replaces it with {} when the cloud's settings document has no map", async () => {
     useSettingsStore.setState({ projectPrefs: { stale: { color: 'blue' } } })
     vi.mocked(loadSettings).mockResolvedValue({ ...SEVEN })
-    renderHook(() => useCloudSync(user, 'cloud'))
+    renderHook(() => useCloudSync(user))
     await waitFor(() => expect(useProjectStore.getState().cloudDataLoaded).toBe(true))
     expect(useSettingsStore.getState().projectPrefs).toEqual({})
   })

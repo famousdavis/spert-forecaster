@@ -23,7 +23,7 @@ import { getViewedProject, resolveViewedProject, useUnarchivedProjects, useViewe
 import { SprintHistoryTab } from '@/features/sprint-history/components/SprintHistoryTab'
 import { ForecastTab } from '@/features/forecast/components/ForecastTab'
 import { seedProject, seedStores } from './fixtures/bad-sprint-dates'
-import { useStorageModeStore } from './storage-mode-store'
+import { useSessionStore } from '@/features/account/lib/session-store'
 import type { Project } from '@/shared/types'
 
 const T = '2026-01-01T00:00:00.000Z'
@@ -103,7 +103,7 @@ describe('the Sprint History and Forecast pickers (D30)', () => {
   const ALL_ARCHIVED = 'All projects are archived. Unarchive one on the Projects tab to see it here.'
   function seedThree(viewing: string, archived: string[]) {
     seedStores('control')
-    useStorageModeStore.setState({ mode: 'local' })
+    useSessionStore.setState({ status: 'signedOut', uid: null })
     useProjectStore.setState({
       projects: [seedProject(), seedProject({ id: 'p2', name: 'Gamma' }), seedProject({ id: 'p3', name: 'Delta' })],
       viewingProjectId: viewing,

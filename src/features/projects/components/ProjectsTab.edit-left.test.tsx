@@ -28,7 +28,7 @@ import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import { ProjectsTab } from './ProjectsTab'
 import { useImportState } from '../hooks/useImportState'
 import { useProjectStore } from '@/shared/state/project-store'
-import { useStorageModeStore } from '@/shared/state/storage-mode-store'
+import { useSessionStore } from '@/features/account/lib/session-store'
 import { syncBus } from '@/shared/firebase/sync-bus'
 import type { ProjectAccess } from '@/shared/state/project-access'
 import type { Project } from '@/shared/types'
@@ -43,7 +43,7 @@ const T15 = '"Plan" is no longer in your list, so what you were typing wasn\'t s
 const T15B = '"Plan" is no longer in your list. It may have been unshared from you or deleted.'
 
 function renderTab(planRole: ProjectAccess) {
-  useStorageModeStore.setState({ mode: 'cloud' })
+  useSessionStore.setState({ status: 'signedIn', uid: 'u1' })
   useProjectStore.setState({
     projects: [PLAN, OTHER], sprints: [], cloudDataLoaded: true, projectRoles: { p: planRole, o: 'owner' },
   })
@@ -79,7 +79,7 @@ afterEach(() => {
   toasts.error.mockClear()
   saves.length = 0
   useProjectStore.setState({ projects: [], projectRoles: {}, cloudDataLoaded: false })
-  useStorageModeStore.setState({ mode: 'local' })
+  useSessionStore.setState({ status: 'signedOut', uid: null })
 })
 
 describe('the Edit Project dialog when its project leaves the list', () => {

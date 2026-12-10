@@ -9,9 +9,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act, waitFor } from '@testing-library/react'
 import { useProjectStore } from '@/shared/state/project-store'
-import { useStorageModeStore } from '@/shared/state/storage-mode-store'
+import { useSessionStore } from '@/features/account/lib/session-store'
 import { useSettingsStore } from '@/shared/state/settings-store'
-import { currentSimulationGeneration } from '@/shared/lib/simulation-generation'
 import type { FirestoreProjectDoc, SyncEvent } from '@/shared/firebase/types'
 import type { Project, Sprint } from '@/shared/types'
 
@@ -114,7 +113,7 @@ afterEach(() => {
 /** Mount with the cloud already holding `cloud`, wait for the first load and the subscription. */
 async function mounted(cloud: Map<string, FirestoreProjectDoc>) {
   vi.mocked(loadProjects).mockResolvedValue(cloud)
-  const handle = renderHook(() => useCloudSync(user, 'cloud'))
+  const handle = renderHook(() => useCloudSync(user))
   await waitFor(() => {
     expect(useProjectStore.getState().cloudDataLoaded).toBe(true)
     expect(snapshot).toBeDefined()
@@ -208,7 +207,7 @@ describe('the first load is the baseline (Brief 40, R2)', () => {
     useProjectStore.setState({ projects: [project('p', 'stale local copy')], sprints: [sprint('p', 1)] })
     const load = deferred<Map<string, FirestoreProjectDoc>>()
     vi.mocked(loadProjects).mockReturnValue(load.promise)
-    renderHook(() => useCloudSync(user, 'cloud'))
+    renderHook(() => useCloudSync(user))
     await waitFor(() => expect(bus).toBeDefined())
     act(() => { bus!({ type: 'project:save', projectId: 'p' }) })
     await act(async () => { load.resolve(docs(['p', cloudDoc('p', 'cloud', 2, { 'user-2': 'editor' })])); await Promise.resolve() })
@@ -224,7 +223,7 @@ describe('the first load is the baseline (Brief 40, R2)', () => {
     useProjectStore.setState({ projects: [project('p'), project('new')], sprints: [] })
     const load = deferred<Map<string, FirestoreProjectDoc>>()
     vi.mocked(loadProjects).mockReturnValue(load.promise)
-    renderHook(() => useCloudSync(user, 'cloud'))
+    renderHook(() => useCloudSync(user))
     await waitFor(() => expect(bus).toBeDefined())
     act(() => { bus!({ type: 'project:save', projectId: 'new' }) })
     await act(async () => { load.resolve(docs(['p', cloudDoc('p')])); await Promise.resolve() })
@@ -316,108 +315,18 @@ describe('Brief 39 — the role reaches the store; an import writes only its own
   })
 })
 
-describe('Brief 39 v3 — V1, the account change, E2, F4, W3, W4', () => {
+describe('Brief 39 v3 — E2, F4, W3, W4 (ACCT26 removed V1 and the account change: the session starts from a reset store)', () => {
   const sharedDoc = (id: string, role: 'editor' | 'viewer'): FirestoreProjectDoc => ({ ...cloudDoc(id), owner: 'other', members: { 'user-1': role } })
   const roles = () => useProjectStore.getState().projectRoles
   const toasts = () => vi.mocked(toast.error).mock.calls.map(([t]) => t)
   const refused = () => Object.assign(new Error('no'), { code: 'permission-denied' })
   beforeEach(() => {
     useProjectStore.setState({ projectRoles: {}, cloudAccountId: '' })
-    useStorageModeStore.setState({ mode: 'cloud' })
+    useSessionStore.setState({ status: 'signedIn', uid: 'u1' })
   })
   afterEach(() => {
-    useStorageModeStore.setState({ mode: 'local' })
+    useSessionStore.setState({ status: 'signedOut', uid: null })
     useSettingsStore.setState({ exportName: '', exportId: '' })
-  })
-
-  it('V1-U1 a zero-project load marks every held project not-in-cloud, except one created here during the load (known-bads: the guard writes {}; held-new caught)', async () => {
-    useProjectStore.setState({ projects: [project('v'), project('new')], sprints: [] })
-    const load = deferred<Map<string, FirestoreProjectDoc>>()
-    vi.mocked(loadProjects).mockReturnValue(load.promise)
-    renderHook(() => useCloudSync(user, 'cloud'))
-    await waitFor(() => expect(bus).toBeDefined())
-    act(() => { bus!({ type: 'project:save', projectId: 'new' }) })
-    await act(async () => { load.resolve(new Map()); await Promise.resolve() })
-    await waitFor(() => expect(useProjectStore.getState().cloudDataLoaded).toBe(true))
-    expect([order(), roles()]).toEqual(['v,new', { v: 'not-in-cloud' }])
-  })
-
-  it('V1-U2 the first snapshot\'s zero-project guard marks held projects not-in-cloud, except one being created (known-bad: no entry → owner)', async () => {
-    await mounted(docs(['a', cloudDoc('a')]))
-    act(() => { useProjectStore.getState().addProject({ name: 'brand new', unitOfMeasure: 'pts' }) })
-    const created = useProjectStore.getState().projects.find((p) => p.name === 'brand new')!.id
-    act(() => { bus!({ type: 'project:save', projectId: created }) }) // the bus is mocked: deliver the store's emit
-    act(() => { snapshot!(new Map()) })
-    expect([order().split(',').length, roles()]).toEqual([2, { a: 'not-in-cloud' }])
-    expect(roles()[created]).toBeUndefined()
-  })
-
-  it('V1-U3 a successful load records the account; a different account\'s mount clears the stored projects first (known-bads: no tag; no clear)', async () => {
-    useProjectStore.setState({ projects: [project('a-proj')], sprints: [sprint('a-proj', 1)], cloudAccountId: 'user-0', _changeLog: [{ t: 1, op: 'add', entity: 'project' }] })
-    const load = deferred<Map<string, FirestoreProjectDoc>>()
-    vi.mocked(loadProjects).mockReturnValue(load.promise)
-    renderHook(() => useCloudSync(user, 'cloud'))
-    const cleared = [order(), useProjectStore.getState().sprints.length, useProjectStore.getState()._changeLog.length]
-    expect(vi.mocked(syncBus.emit)).toHaveBeenCalledWith({ type: 'ai:session-teardown', reason: 'signout' })
-    await act(async () => { load.resolve(docs(['b', cloudDoc('b')])); await Promise.resolve() })
-    await waitFor(() => expect(useProjectStore.getState().cloudDataLoaded).toBe(true))
-    expect([cleared, order(), useProjectStore.getState().cloudAccountId]).toEqual([['', 0, 0], 'b', 'user-1'])
-  })
-
-  it.each([
-    ['user-1', 'kept'], // the same account
-    ['', 'kept'], // no tag: local data, or a copy from before the tag existed
-  ] as const)('V1-U4 a mount with account tag %j keeps the stored projects, Export Attribution and running simulations (%s)', async (tag, _kept) => {
-    useProjectStore.setState({ projects: [project('p')], sprints: [], cloudAccountId: tag })
-    // v0.50.0: the fixture holds tile colour and archive entries too.
-    useSettingsStore.setState({ exportName: 'Alice Example', exportId: 'A-12345', projectPrefs: { p: { color: 'teal', archived: true }, q: { color: 'pink' } } })
-    const generation = currentSimulationGeneration()
-    renderHook(() => useCloudSync(user, 'cloud'))
-    const s = useSettingsStore.getState()
-    expect([order(), s.exportName, s.exportId, currentSimulationGeneration() - generation]).toEqual(['p', 'Alice Example', 'A-12345', 0])
-    // The same account keeps its map (the first load also keeps it when the account has no settings document).
-    expect(s.projectPrefs).toEqual({ p: { color: 'teal', archived: true }, q: { color: 'pink' } })
-  })
-
-  it('V1-U7 an account change also clears Export Attribution and discards running simulations, as a sign-out does (known-bads K-ACCT-ATTR, K-ACCT-GEN)', async () => {
-    useProjectStore.setState({ projects: [project('a-proj')], sprints: [], cloudAccountId: 'user-0' })
-    // v0.50.0: the fixture holds tile colour and archive entries too.
-    useSettingsStore.setState({ exportName: 'Alice Example', exportId: 'A-12345', projectPrefs: { 'a-proj': { color: 'teal', archived: true } } })
-    const generation = currentSimulationGeneration()
-    renderHook(() => useCloudSync(user, 'cloud'))
-    const s = useSettingsStore.getState()
-    expect([s.exportName, s.exportId, currentSimulationGeneration() - generation]).toEqual(['', '', 1])
-    // Another account inherits none of the previous account's colours or archive (RISK-G2).
-    expect(s.projectPrefs).toEqual({})
-  })
-
-  it('V1-U5 an edit never creates a not-in-cloud project: nothing is sent and the user is told once (known-bad K-NIC-CREATE); a project added after that load IS created (control)', async () => {
-    useProjectStore.setState({ projects: [project('held')], sprints: [] })
-    await mounted(new Map()) // the cloud holds nothing for this account: the guard keeps 'held'
-    expect(roles()).toEqual({ held: 'not-in-cloud' })
-    act(() => { bus!({ type: 'project:save', projectId: 'held' }) }) // an edit's event (the bus is mocked)
-    await act(async () => { await new Promise((r) => setTimeout(r, 300)) })
-    expect([vi.mocked(saveProjectImmediate).mock.calls.length, toasts()]).toEqual([0, ["Your change wasn't saved — this project isn't in your cloud account."]])
-    act(() => { useProjectStore.getState().addProject({ name: 'after', unitOfMeasure: 'pts' }) })
-    const created = useProjectStore.getState().projects.find((p) => p.name === 'after')!.id
-    act(() => { bus!({ type: 'project:save', projectId: created }) })
-    await act(async () => { await new Promise((r) => setTimeout(r, 300)) })
-    expect(vi.mocked(saveProjectImmediate).mock.calls.map(([id, d]) => [id, d.owner])).toEqual([[created, 'user-1']])
-  })
-
-  it('V1-U6 a tab close inside the debounce never creates a not-in-cloud project either: the flush skips it, silently (known-bad K-NIC-FLUSH); a project added after that load IS flushed (control)', async () => {
-    useProjectStore.setState({ projects: [project('held')], sprints: [] })
-    await mounted(new Map())
-    act(() => { useProjectStore.getState().addProject({ name: 'after', unitOfMeasure: 'pts' }) })
-    const created = useProjectStore.getState().projects.find((p) => p.name === 'after')!.id
-    act(() => {
-      bus!({ type: 'project:save', projectId: 'held' })
-      bus!({ type: 'project:save', projectId: created })
-    })
-    act(() => { window.dispatchEvent(new Event('beforeunload')) })
-    const atUnload = vi.mocked(saveProjectImmediate).mock.calls.map(([id]) => id)
-    await act(async () => { await new Promise((r) => setTimeout(r, 300)) })
-    expect([atUnload, vi.mocked(saveProjectImmediate).mock.calls.map(([id]) => id), toasts()]).toEqual([[created], [created], []])
   })
 
   it('E2-U2 a project an import ADDS is protected while its save is in flight: a raise built before the import keeps it (known-bad: importCreatesInFlight not consulted)', async () => {
@@ -455,7 +364,7 @@ describe('Brief 39 v3 — V1, the account change, E2, F4, W3, W4', () => {
     expect([written.owner, written.members]).toEqual(['user-1', {}])
   })
 
-  it('W4-U1 an import never deletes an id no view contains: never written, or held not-in-cloud (known-bad: a delete for every deleted id)', async () => {
+  it('W4-U1 an import never deletes an id no view contains: never written, or not in the view (known-bad: a delete for every deleted id)', async () => {
     await mounted(docs(['a', cloudDoc('a')]))
     act(() => { useProjectStore.getState().addProject({ name: 'unwritten', unitOfMeasure: 'pts' }) }) // create timer pending
     const unwritten = useProjectStore.getState().projects.find((p) => p.name === 'unwritten')!.id
@@ -466,18 +375,6 @@ describe('Brief 39 v3 — V1, the account change, E2, F4, W3, W4', () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 300)) })
     expect(vi.mocked(deleteProject).mock.calls.map(([id]) => id)).toEqual(['a'])
     expect(vi.mocked(saveProjectImmediate).mock.calls.map(([id]) => id)).toEqual(['ra'])
-  })
-
-  it('W4-U2 an id held not-in-cloud is never deleted, even with a docMetaRef entry from the baseline (known-bad: the delete check reads docMetaRef)', async () => {
-    await mounted(docs(['a', cloudDoc('a')]))
-    act(() => { snapshot!(new Map()) }) // the first snapshot finds nothing: a is held, not-in-cloud; docMetaRef still has it
-    expect(roles()).toEqual({ a: 'not-in-cloud' })
-    act(() => {
-      useProjectStore.setState({ projects: [project('ra')] })
-      bus!({ type: 'project:import', savedIds: ['ra'], deletedIds: ['a'] })
-    })
-    await act(async () => { await Promise.resolve() })
-    expect(vi.mocked(deleteProject)).not.toHaveBeenCalled()
   })
 
   it('W3-U6 a refused update chained behind a create (Branch B) gets the owner save text (known-bad: no onError for Branch B)', async () => {

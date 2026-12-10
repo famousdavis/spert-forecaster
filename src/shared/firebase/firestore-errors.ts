@@ -37,15 +37,7 @@ const SAVE_REFUSED: Record<ProjectAccess, string> = {
     "Your change wasn't saved — the cloud refused it. If this project was deleted on another device, it will leave your list.",
   editor: "Your change wasn't saved — the cloud refused it. Your access to this project may have changed.",
   viewer: VIEW_ONLY_SAVE_TEXT,
-  'not-in-cloud': "Your change wasn't saved — this project isn't in your cloud account.",
 }
-
-/**
- * An edit to a project no cloud view of this account contains: nothing was
- * sent (useCloudSync never creates such a project from an edit). The same
- * string as a refused save of one, and as the store guard's refusal of one.
- */
-export const NOT_IN_CLOUD_SAVE_TEXT = SAVE_REFUSED['not-in-cloud']
 
 /** A brand-new project's first write, refused: it will not reach any cloud view, so it leaves the list. */
 export const CREATE_REFUSED_TEXT = "Your new project wasn't saved — the cloud refused it, so it will leave your list."
@@ -60,7 +52,6 @@ const DELETE_REFUSED: Record<ProjectAccess, string> = {
   owner: 'The cloud refused to delete this project. If it was already deleted on another device, there is nothing more to do.',
   editor: NON_OWNER_DELETE_TEXT,
   viewer: NON_OWNER_DELETE_TEXT,
-  'not-in-cloud': "This project isn't in your cloud account, so it was removed from this browser only.",
 }
 
 /** The toast for a failed save of a project that exists in the cloud, by the access the user had when they made it. */

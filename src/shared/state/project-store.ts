@@ -6,8 +6,7 @@ import { create } from 'zustand'
 import { persist, type PersistStorage } from 'zustand/middleware'
 import { projectStorage } from '@/features/account/lib/persistTarget'
 import type { Project, Sprint, ProductivityAdjustment, Milestone, ForecastInputs } from '@/shared/types'
-import { STORAGE_KEY, getWorkspaceId, getStorageMode, appendChangeLogEntry, type ChangeLogEntry } from './storage'
-import { auth } from '@/shared/firebase/config'
+import { STORAGE_KEY, getWorkspaceId, currentStorageRef, appendChangeLogEntry, type ChangeLogEntry } from './storage'
 import { APP_VERSION } from '@/shared/constants'
 import { type BurnUpConfig, DEFAULT_BURN_UP_CONFIG } from '@/shared/types/burn-up'
 import { validateImportData, type ExportData } from './import-validation'
@@ -94,8 +93,7 @@ export interface ProjectState {
   // transient: not persisted, not exported, never written to the cloud).
   // Derived by useCloudSync from each document's owner and members on the
   // first load and on EVERY snapshot — a role change alters only `members`, so
-  // it arrives in a snapshot that changes no project at all — plus
-  // `not-in-cloud` for a project Brief 40's zero-project guard keeps (V1).
+  // it arrives in a snapshot that changes no project at all.
   projectRoles: Record<string, ProjectAccess>
   setProjectRoles: (roles: Record<string, ProjectAccess>) => void
 
@@ -714,7 +712,7 @@ export const useProjectStore = create<ProjectState>()(
           projects: state.projects,
           sprints: state.sprints,
           _originRef: ensureOriginRef(state),
-          _storageRef: (getStorageMode() === 'cloud' && auth?.currentUser?.uid) || getWorkspaceId(),
+          _storageRef: currentStorageRef(),
           _changeLog: state._changeLog,
           ...(settings.exportName ? { _exportedBy: settings.exportName } : {}),
           ...(settings.exportId ? { _exportedById: settings.exportId } : {}),
@@ -726,8 +724,7 @@ export const useProjectStore = create<ProjectState>()(
         // Brief 39: Replace all deletes every project the file lacks, and only
         // a project's owner can delete it. While one shared with this user is
         // held, the cloud would refuse those deletes and the projects would
-        // come back — so it is refused here (the preview disables it). A
-        // `not-in-cloud` project does not block it: no delete is sent for it.
+        // come back — so it is refused here (the preview disables it).
         const before = get()
         if (replaceAllBlockedIn(before)) {
           throw new Error(REPLACE_ALL_SHARED_TEXT)

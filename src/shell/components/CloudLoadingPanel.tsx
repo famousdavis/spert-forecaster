@@ -4,26 +4,14 @@
 
 'use client'
 
-import type { StorageMode } from '@/shared/firebase/types'
 import type { TabId } from './TabNavigation'
 
 // The tabs that show or edit project data. Settings and About stay usable while
 // the cloud loads: Settings holds sign-out and the storage mode.
 export const PROJECT_DATA_TABS: ReadonlySet<TabId> = new Set<TabId>(['projects', 'sprint-history', 'forecast'])
 
-/**
- * TRUE while the project tabs must wait (Brief 40, R2): cloud mode, and either
- * auth is still resolving (useCloudSync has not started) or a signed-in user's
- * first cloud load has not succeeded.
- */
-export function awaitsFirstCloudLoad(s: {
-  mode: StorageMode
-  authLoading: boolean
-  signedIn: boolean
-  cloudDataLoaded: boolean
-}): boolean {
-  return s.mode === 'cloud' && (s.authLoading || (s.signedIn && !s.cloudDataLoaded))
-}
+// ACCT26: when the tabs wait is `awaitsAccount` (src/features/account/lib/session-store.ts), keyed by the session.
+
 
 // Owner-approved wording (Brief 40). Change it only with the owner.
 export const PANEL_TEXT = {

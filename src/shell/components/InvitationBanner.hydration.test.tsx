@@ -27,10 +27,6 @@ vi.mock('@/shared/providers/AuthProvider', () => ({
 vi.mock('@/shared/state/project-store', () => ({
   useProjectStore: { getState: () => ({ projects: [] }) },
 }))
-vi.mock('@/shared/state/storage-mode-store', () => {
-  const state = { mode: 'local', setMode: () => {} }
-  return { useStorageModeStore: Object.assign((sel: (s: typeof state) => unknown) => sel(state), { getState: () => state }) }
-})
 vi.mock('@/lib/feature-flags', () => ({ INVITATIONS_ENABLED: true }))
 
 import { InvitationBanner } from './InvitationBanner'

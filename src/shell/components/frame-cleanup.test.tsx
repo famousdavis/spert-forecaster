@@ -21,7 +21,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: nav.push, replace: vi.fn(), prefetch: vi.fn() }),
   useSearchParams: () => new URLSearchParams(''),
 }))
-vi.mock('@/shared/hooks/useStorageMode', () => ({ useStorageMode: () => ({ mode: nav.mode, setMode: vi.fn() }) }))
+vi.mock('@/features/account/lib/session-store', async (orig) => ({ ...(await orig<object>()), useAccountStatus: () => (nav.mode === 'cloud' ? 'signedIn' : 'signedOut') }))
 vi.mock('@/shared/firebase/sync-bus', () => ({ syncBus: { emit: vi.fn(), subscribe: () => () => {} } }))
 // jsdom has no Worker: the Forecast tab's simulation, stubbed as the Forecast tests stub it.
 vi.mock('@/features/forecast/hooks/useSimulationWorker', () => ({

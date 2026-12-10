@@ -19,15 +19,15 @@ import { useProjectStore } from '@/shared/state/project-store'
 import { useViewedProject } from '@/shared/state/viewed-project'
 import { syncBus } from '@/shared/firebase/sync-bus'
 import type { SyncEvent } from '@/shared/firebase/types'
-import { useStorageModeStore } from '@/shared/state/storage-mode-store'
+import { useSessionStore } from '@/features/account/lib/session-store'
 import type { ProjectAccess } from '@/shared/state/project-access'
-import { NOT_IN_CLOUD_REASON, PROJECT_LEFT_TEXT, VIEW_ONLY_REASON } from '@/features/auth/lib/access-texts'
+import { PROJECT_LEFT_TEXT, VIEW_ONLY_REASON } from '@/features/auth/lib/access-texts'
 
 const T = '2026-01-01T00:00:00.000Z'
 type Seed = ProjectAccess | 'local'
 
 function setup(s: Seed) {
-  useStorageModeStore.setState({ mode: s === 'local' ? 'local' : 'cloud' })
+  useSessionStore.setState({ status: (s === 'local' ? 'local' : 'cloud') === 'cloud' ? 'signedIn' : 'signedOut', uid: 'u1' })
   useProjectStore.setState({
     projects: [{
       id: 'p', name: 'P', unitOfMeasure: 'pts', createdAt: T, updatedAt: T,
@@ -67,13 +67,12 @@ afterEach(() => {
     projectRoles: {},
     cloudDataLoaded: false,
   })
-  useStorageModeStore.setState({ mode: 'local' })
+  useSessionStore.setState({ status: 'signedOut', uid: null })
 })
 
 describe('read only: the panel and every row say why they are disabled (§3.8)', () => {
   it.each([
     ['viewer', VIEW_ONLY_REASON],
-    ['not-in-cloud', NOT_IN_CLOUD_REASON],
   ] as const)('%s: + Add Adjustment, On, Edit, Delete (known-bads: hidden; left enabled; no title; no description)', (s, reason) => {
     setup(s)
     expect([
@@ -158,7 +157,7 @@ describe('V10 — the form is tied to the project it was opened for', () => {
   }
   /** P (editable, on screen) and Quartz. */
   function setupTwo() {
-    useStorageModeStore.setState({ mode: 'cloud' })
+    useSessionStore.setState({ status: 'signedIn', uid: 'u1' })
     useProjectStore.setState({
       projects: [{ id: 'p', name: 'P', unitOfMeasure: 'pts', createdAt: T, updatedAt: T, productivityAdjustments: [
         { id: 'a1', name: 'Holiday', startDate: '2026-12-21', endDate: '2026-12-31', factor: 0.5, enabled: true, createdAt: T, updatedAt: T },

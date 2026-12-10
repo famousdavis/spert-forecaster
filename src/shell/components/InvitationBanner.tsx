@@ -9,7 +9,6 @@ import { useInvitationLanding, type InvitationState } from '@/features/auth/hook
 import { claimedElsewhereMessage } from '@/features/auth/lib/claim-wording'
 import { useAuth } from '@/shared/providers/AuthProvider'
 import { useIsClient } from '@/shared/hooks/useIsClient'
-import { useStorageModeStore } from '@/shared/state/storage-mode-store'
 import { SignInButtons } from '@/features/auth/components/SignInButtons'
 
 type VisibleState = Exclude<InvitationState, 'idle'>
@@ -61,18 +60,12 @@ function PreAuthContent({ isFirebaseAvailable }: { isFirebaseAvailable: boolean 
   )
 }
 
-function ClaimedContent({ names, localMode }: { names: string[]; localMode: boolean }) {
+/** ACCT26 (§10): every local-mode tail is deleted; signed in means the account. */
+function ClaimedContent({ names }: { names: string[] }) {
   return (
-    <>
-      <p>
-        You&apos;ve been added to: <strong>{names.join(', ')}</strong>
-      </p>
-      {localMode && (
-        <p className="text-xs">
-          Switch to Cloud Storage in Settings to view this project.
-        </p>
-      )}
-    </>
+    <p>
+      You&apos;ve been added to: <strong>{names.join(', ')}</strong>
+    </p>
   )
 }
 
@@ -84,8 +77,7 @@ function ClaimedContent({ names, localMode }: { names: string[]; localMode: bool
  *   pre_auth           — `--info`, with sign-in CTAs (SignInButtons keeps the
  *                        ToS consent gate and provider-logo styling)
  *   claiming           — `--info`, "Verifying invitation…"
- *   claimed            — `--success`, "You've been added to: …"; in local
- *                        storage mode also the "Switch to Cloud Storage" hint
+ *   claimed            — `--success`, "You've been added to: …"
  *   claimed_elsewhere  — `--success`, the claim landed in another SPERT app
  *   failed             — `--caution`, the hook's `failureMessage`
  *
@@ -103,7 +95,6 @@ function ClaimedContent({ names, localMode }: { names: string[]; localMode: bool
 function InvitationBannerInner() {
   const { state, claimedNames, claimedElsewhereApps, failureMessage, dismiss } = useInvitationLanding()
   const { isFirebaseAvailable } = useAuth()
-  const mode = useStorageModeStore((s) => s.mode)
   // v0.54.5: nothing until the page is running in the browser. The hook reads the invite key from sessionStorage on
   // its first render, which the server cannot do, so a server-rendered banner would always be empty and the browser's
   // first render would not match it. In production `/` is prerendered and this Suspense boundary renders only in the
@@ -140,7 +131,7 @@ function InvitationBannerInner() {
       <div className={`flex-1 pr-6 ${state === 'pre_auth' ? 'space-y-3' : 'space-y-2'}`}>
         {state === 'pre_auth' && <PreAuthContent isFirebaseAvailable={isFirebaseAvailable} />}
         {state === 'claiming' && <p>{CLAIMING_MESSAGE}</p>}
-        {state === 'claimed' && <ClaimedContent names={claimedNames} localMode={mode === 'local'} />}
+        {state === 'claimed' && <ClaimedContent names={claimedNames} />}
         {state === 'claimed_elsewhere' && <p>{claimedElsewhereMessage(claimedElsewhereApps)}</p>}
         {state === 'failed' && <p>{failureMessage}</p>}
       </div>

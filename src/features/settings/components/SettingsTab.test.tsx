@@ -9,9 +9,6 @@ import { SettingsTab } from './SettingsTab'
 
 // Isolate from Firebase / cloud / theme infrastructure. Tests focus on the
 // percentile inputs only.
-vi.mock('@/features/auth/components/StorageModeSection', () => ({
-  StorageModeSection: () => null,
-}))
 vi.mock('./ExportProjectsSection', () => ({
   ExportProjectsSection: () => null,
 }))

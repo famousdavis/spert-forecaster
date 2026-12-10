@@ -24,7 +24,6 @@ import { KeyboardShortcutsHelp } from '@/shared/components/KeyboardShortcutsHelp
 import { ConnectAiPanel } from '@/features/connect-ai/components/ConnectAiPanel'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { ConsentModal } from '@/features/auth/components/ConsentModal'
-import { CloudStorageModal } from '@/features/auth/components/CloudStorageModal'
 
 const SURFACES: Array<{ name: string; el: (onClose: () => void) => ReactElement }> = [
   {
@@ -32,7 +31,6 @@ const SURFACES: Array<{ name: string; el: (onClose: () => void) => ReactElement 
     el: (onClose) => <ConfirmDialog isOpen title="Delete Project" message="Delete?" onConfirm={vi.fn()} onCancel={onClose} />,
   },
   { name: 'the cloud storage terms consent dialog', el: (onClose) => <ConsentModal onAccept={vi.fn()} onCancel={onClose} /> },
-  { name: 'the Cloud Storage dialog', el: (onClose) => <CloudStorageModal isOpen onClose={onClose} /> },
   { name: 'the keyboard shortcuts help', el: (onClose) => <KeyboardShortcutsHelp isOpen onClose={onClose} shortcuts={[]} /> },
   {
     name: 'the Connect AI panel',

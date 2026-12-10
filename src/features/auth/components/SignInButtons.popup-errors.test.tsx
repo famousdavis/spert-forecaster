@@ -24,6 +24,7 @@ const H = vi.hoisted(() => ({
 vi.mock('firebase/auth', () => ({
   GoogleAuthProvider: class {
     addScope() {}
+    setCustomParameters() {}
   },
   OAuthProvider: class {
     providerId: string
@@ -38,8 +39,22 @@ vi.mock('firebase/auth', () => ({
   signOut: vi.fn(async () => {}),
 }))
 vi.mock('@/shared/firebase/config', () => ({ auth: {} }))
+// ACCT26: SignInButtons signs in through the AuthProvider's `signIn`, which runs the REAL auth.ts and returns the
+// error for the message. This stand-in does the same, so a redirect fallback re-added to auth.ts still fails here.
 vi.mock('@/shared/providers/AuthProvider', () => ({
-  useAuth: () => ({ user: null, isFirebaseAvailable: true }),
+  useAuth: () => ({
+    user: null,
+    isFirebaseAvailable: true,
+    signIn: async (provider: 'google' | 'microsoft') => {
+      const m = await import('@/shared/firebase/auth')
+      try {
+        await (provider === 'google' ? m.signInWithGoogle() : m.signInWithMicrosoft())
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, code: (error as { code?: string }).code ?? 'unknown', error }
+      }
+    },
+  }),
 }))
 
 import { SignInButtons } from './SignInButtons'

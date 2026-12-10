@@ -23,13 +23,11 @@ const hoisted = vi.hoisted(() => ({
   mockUser: null as { uid: string } | null,
   mockFirebaseAvailable: true,
   mockProjectCount: 0,
-  mockSetMode: vi.fn(),
   mockFlag: true,
 }))
 
 const mockReplace = hoisted.mockReplace
 const mockSearchParams = hoisted.mockSearchParams
-const mockSetMode = hoisted.mockSetMode
 
 vi.mock('next/navigation', () => ({
   useSearchParams: () => hoisted.mockSearchParams,
@@ -56,11 +54,6 @@ vi.mock('@/shared/state/project-store', () => ({
   },
 }))
 
-vi.mock('@/shared/state/storage-mode-store', () => ({
-  useStorageModeStore: {
-    getState: () => ({ setMode: hoisted.mockSetMode }),
-  },
-}))
 
 vi.mock('@/lib/feature-flags', () => ({
   get INVITATIONS_ENABLED() {
@@ -111,7 +104,6 @@ function setSearchParams(query: string) {
 
 beforeEach(() => {
   mockReplace.mockClear()
-  mockSetMode.mockClear()
   setSearchParams('')
   sessionStorage.clear()
   hoisted.mockUser = null
@@ -135,7 +127,6 @@ describe('useInvitationLanding — flag off', () => {
     expect(result.current.state).toBe('idle')
     expect(sessionStorage.getItem(SESSION_KEY)).toBeNull()
     expect(mockReplace).not.toHaveBeenCalled()
-    expect(mockSetMode).not.toHaveBeenCalled()
   })
 })
 
@@ -154,25 +145,15 @@ describe('useInvitationLanding — URL capture (Effect 1)', () => {
     expect(mockReplace).toHaveBeenCalledWith('/?tab=settings', { scroll: false })
   })
 
-  it('flips storage mode to cloud when local has zero projects', () => {
-    setSearchParams('invite=tok-abc')
-    hoisted.mockProjectCount = 0
-    renderHook(() => useInvitationLanding())
-    expect(mockSetMode).toHaveBeenCalledWith('cloud')
-  })
-
-  it('does NOT flip storage mode when local projects exist (C1 gate)', () => {
-    setSearchParams('invite=tok-abc')
-    hoisted.mockProjectCount = 2
-    renderHook(() => useInvitationLanding())
-    expect(mockSetMode).not.toHaveBeenCalled()
-  })
-
-  it('does NOT flip storage mode when Firebase is unavailable', () => {
-    setSearchParams('invite=tok-abc')
-    hoisted.mockFirebaseAvailable = false
-    renderHook(() => useInvitationLanding())
-    expect(mockSetMode).not.toHaveBeenCalled()
+  it('ACCT26 §10: never switches to cloud, whatever this browser holds (the auto-switch is deleted)', async () => {
+    const { useSessionStore } = await import('@/features/account/lib/session-store')
+    for (const count of [0, 2]) {
+      setSearchParams('invite=tok-abc')
+      hoisted.mockProjectCount = count
+      const before = useSessionStore.getState().status
+      renderHook(() => useInvitationLanding())
+      expect([localStorage.getItem('spert-storage-mode'), useSessionStore.getState().status]).toEqual([null, before])
+    }
   })
 
   it('restores from sessionStorage post-OAuth redirect (no URL param)', () => {

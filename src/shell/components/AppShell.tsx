@@ -4,7 +4,7 @@
 
 'use client'
 
-import { useState, useCallback, useMemo, useRef, type ReactNode } from 'react'
+import { useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { TabNavigation, type TabId } from './TabNavigation'
 import { Footer } from './Footer'
@@ -18,7 +18,6 @@ import { useProjectStore } from '@/shared/state/project-store'
 import { useViewedProject } from '@/shared/state/viewed-project'
 import { ErrorBoundary } from '@/shared/components/ErrorBoundary'
 import { HeadingRow } from '@/shared/components/HeadingRow'
-import { CloudStorageModal } from '@/features/auth'
 
 import { KeyboardShortcutsHelp } from '@/shared/components/KeyboardShortcutsHelp'
 import { useIsClient, useKeyboardShortcuts, type KeyboardShortcut } from '@/shared/hooks'
@@ -36,9 +35,10 @@ import { useImportState } from '@/features/projects/hooks/useImportState'
 import { useCrosslinkReceiver } from '@/features/projects/hooks/useCrosslinkReceiver'
 import { exportWorkspaceBackup } from '@/features/projects/lib/export-backup'
 import { loadSampleProject } from '@/features/projects/lib/sample-project'
-import { useAuth } from '@/shared/providers/AuthProvider'
-import { useStorageMode } from '@/shared/hooks/useStorageMode'
-import { CloudLoadingPanel, PROJECT_DATA_TABS, awaitsFirstCloudLoad } from './CloudLoadingPanel'
+import { AccountDialogSlot } from '@/features/account/components/AccountDialogSlot'
+import { CloudLoadingPanel, PROJECT_DATA_TABS } from './CloudLoadingPanel'
+import { accountLoadOf, awaitsAccount, useAccountStatus } from '@/features/account/lib/session-store'
+import { setGoHome } from '@/features/account/lib/navigation'
 import { ProjectsLoadingHeading } from './ProjectsLoadingHeading'
 import { projectViewHeading } from './screen-heading'
 
@@ -61,7 +61,8 @@ export function AppShell({ children }: { children?: ReactNode }) {
   const onTabsRoute = pathname === '/' || pathname === null
   const [activeTab, setActiveTab] = useState<TabId>('projects')
   const [isShortcutsHelpOpen, setIsShortcutsHelpOpen] = useState(false)
-  const [cloudModalOpen, setCloudModalOpen] = useState(false)
+  // ACCT26: the Account dialog (the next step) opens from the chip; this flag is its hook-up.
+  const [accountDialogOpen, setAccountDialogOpen] = useState(false)
   // The header's account button, whichever one is shown: where focus goes when Cloud Storage closes.
   const userMenuRef = useRef<HTMLButtonElement>(null)
   const setViewingProjectId = useProjectStore((state) => state.setViewingProjectId)
@@ -76,13 +77,13 @@ export function AppShell({ children }: { children?: ReactNode }) {
   useCrosslinkReceiver(importState)
   // Brief 40, R2: in cloud mode the project tabs wait for the first cloud load.
   // Auth still resolving counts as not loaded — useCloudSync has not started.
-  const { mode } = useStorageMode()
-  const { user, isLoading: authLoading } = useAuth()
+  const status = useAccountStatus()
   const cloudDataLoaded = useProjectStore((state) => state.cloudDataLoaded)
   const cloudLoadRetrying = useProjectStore((state) => state.cloudLoadRetrying)
   const cloudLoadError = useProjectStore((state) => state.cloudLoadError)
   const requestCloudLoadRetry = useProjectStore((state) => state.requestCloudLoadRetry)
-  const awaitingCloud = awaitsFirstCloudLoad({ mode, authLoading, signedIn: !!user, cloudDataLoaded })
+  // §9.1, §9.4: the project body waits while restoring, and signed in until the account's first load.
+  const awaitingCloud = awaitsAccount(status, accountLoadOf({ cloudDataLoaded, cloudLoadRetrying, cloudLoadError }))
   // The Sprint History and Forecast heading: the project their pickers show (contract §7, "Inside a project").
   // Not before hydration (the server has no projects) and not while the first cloud load is pending (the store may
   // still hold a stale copy): then the heading is the tab's own name.
@@ -95,6 +96,12 @@ export function AppShell({ children }: { children?: ReactNode }) {
     setActiveTab(tab)
     if (!onTabsRoute) router.push('/')
   }, [onTabsRoute, router])
+
+  // §6.2 step 3, §8 step 6: the account's steps go to the Projects tab (and '/') from outside React.
+  useEffect(() => {
+    setGoHome(() => selectTab('projects'))
+    return () => setGoHome(null)
+  }, [selectTab])
 
   const handleViewHistory = useCallback((projectId: string) => {
     setViewingProjectId(projectId)
@@ -208,7 +215,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
 
       <AppHeader
         onNavigateHome={() => selectTab('projects')}
-        onOpenAccount={() => setCloudModalOpen(true)}
+        onOpenAccount={() => setAccountDialogOpen(true)}
         accountButtonRef={userMenuRef}
       />
 
@@ -238,9 +245,9 @@ export function AppShell({ children }: { children?: ReactNode }) {
         onClose={() => setIsShortcutsHelpOpen(false)}
         shortcuts={shortcuts}
       />
-      <CloudStorageModal
-        isOpen={cloudModalOpen}
-        onClose={() => setCloudModalOpen(false)}
+      <AccountDialogSlot
+        open={accountDialogOpen}
+        onClose={() => setAccountDialogOpen(false)}
         returnFocusTo={() => userMenuRef.current}
       />
     </div>

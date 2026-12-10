@@ -9,14 +9,15 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, act, within } from '@testing-library/react'
 
 const H = vi.hoisted(() => ({ google: vi.fn(async () => {}) }))
-vi.mock('@/shared/providers/AuthProvider', () => ({ useAuth: () => ({ user: null, isFirebaseAvailable: true }) }))
+vi.mock('@/shared/providers/AuthProvider', () => ({
+  useAuth: () => ({ user: null, isFirebaseAvailable: true, signIn: async (p: string) => { if (p === 'google') await H.google(); return { ok: true } } }),
+}))
 vi.mock('@/shared/firebase/auth', () => ({ signInWithGoogle: H.google, signInWithMicrosoft: vi.fn(async () => {}) }))
 vi.mock('@/features/auth/lib/tos', () => ({
   TOS_URL: 'https://example.com/tos',
   PRIVACY_URL: 'https://example.com/privacy',
   isTosCached: () => false,
   cacheTos: vi.fn(),
-  setPendingWrite: vi.fn(),
 }))
 
 import { SignInButtons } from './SignInButtons'

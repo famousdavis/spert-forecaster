@@ -6,8 +6,7 @@
 
 import { useLayoutEffect, useState } from 'react'
 import { useAuth } from '@/shared/providers/AuthProvider'
-import { signInWithGoogle as firebaseSignInWithGoogle, signInWithMicrosoft as firebaseSignInWithMicrosoft } from '@/shared/firebase/auth'
-import { isTosCached, cacheTos, setPendingWrite } from '@/features/auth/lib/tos'
+import { isTosCached, cacheTos } from '@/features/auth/lib/tos'
 import { normalizeSignInError } from '@/features/auth/lib/sign-in-errors'
 import { ConsentModal } from './ConsentModal'
 
@@ -51,7 +50,7 @@ function MicrosoftIcon() {
 }
 
 export function SignInButtons({ fullLabel = false, onAgreementOpenChange }: SignInButtonsProps = {}) {
-  const { user, isFirebaseAvailable } = useAuth()
+  const { user, isFirebaseAvailable, signIn } = useAuth()
   const [pendingProvider, setPendingProvider] = useState<'google' | 'microsoft' | null>(null)
   const [showConsent, setShowConsent] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -69,18 +68,13 @@ export function SignInButtons({ fullLabel = false, onAgreementOpenChange }: Sign
 
   if (!isFirebaseAvailable || user) return null
 
-  // Call firebase auth directly so we can observe errors for normalization.
-  // AuthProvider's wrappers swallow errors via console.error.
+  // ACCT26: the popup goes through the AuthProvider, which marks the sign-in interactive (§6.2) and, when the popup
+  // closes or fails, forgets the stored acceptance (D22). Its result carries the error for the message.
   const invokeProvider = async (provider: 'google' | 'microsoft') => {
     setError(null)
-    try {
-      if (provider === 'google') {
-        await firebaseSignInWithGoogle()
-      } else {
-        await firebaseSignInWithMicrosoft()
-      }
-    } catch (err) {
-      const msg = normalizeSignInError(err)
+    const result = await signIn(provider)
+    if (!result.ok) {
+      const msg = normalizeSignInError(result.error)
       if (msg !== null) setError(msg)
     }
   }
@@ -95,8 +89,8 @@ export function SignInButtons({ fullLabel = false, onAgreementOpenChange }: Sign
   }
 
   const handleConsentAccept = () => {
+    // The tick is the stored acceptance (K6); the interactive settle records `tosPending {uid, version}`.
     cacheTos()
-    setPendingWrite()
     setShowConsent(false)
     if (pendingProvider) {
       void invokeProvider(pendingProvider)

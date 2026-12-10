@@ -17,9 +17,7 @@ import { render, screen, fireEvent, within } from '@testing-library/react'
 const mockMode = vi.hoisted(() => ({ mode: 'local' as 'local' | 'cloud' }))
 
 vi.mock('@/shared/providers/AuthProvider', () => ({ useAuth: () => ({ user: null }) }))
-vi.mock('@/shared/hooks/useStorageMode', () => ({
-  useStorageMode: () => ({ mode: mockMode.mode, setMode: vi.fn() }),
-}))
+vi.mock('@/features/account/lib/session-store', async (orig) => ({ ...(await orig<object>()), useAccountStatus: () => (mockMode.mode === 'cloud' ? 'signedIn' : 'signedOut') }))
 vi.mock('@/shared/firebase/config', () => ({ auth: null }))
 vi.mock('@/shared/firebase/sync-bus', () => ({
   syncBus: { emit: vi.fn(), subscribe: () => () => {} },

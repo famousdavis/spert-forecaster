@@ -25,7 +25,6 @@ vi.mock('@/features/auth/hooks/useInvitationLanding', () => ({
   }),
 }))
 vi.mock('@/shared/providers/AuthProvider', () => ({ useAuth: () => ({ user: null, isFirebaseAvailable: true, signInWithGoogle: vi.fn(), signInWithMicrosoft: vi.fn() }) }))
-vi.mock('@/shared/hooks/useStorageMode', () => ({ useStorageMode: () => ({ mode: 'local', setMode: vi.fn() }) }))
 vi.mock('@/features/connect-ai/lib/ai-session-teardown', () => ({
   getPendingAiTeardownSessionId: () => H.pending,
   retryPendingAiTeardown: vi.fn().mockResolvedValue(false),

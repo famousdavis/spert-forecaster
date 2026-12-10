@@ -30,7 +30,7 @@ import { render, screen, fireEvent, cleanup, act, within } from '@testing-librar
 import { ProjectsTab } from './ProjectsTab'
 import { useImportState } from '../hooks/useImportState'
 import { useProjectStore } from '@/shared/state/project-store'
-import { useStorageModeStore } from '@/shared/state/storage-mode-store'
+import { useSessionStore } from '@/features/account/lib/session-store'
 import type { ProjectAccess } from '@/shared/state/project-access'
 import type { Project } from '@/shared/types'
 
@@ -42,7 +42,7 @@ function renderTab(
   projects: Project[],
   opts: { onViewHistory?: (id: string) => void; mode?: 'local' | 'cloud'; loaded?: boolean; roles?: Record<string, ProjectAccess> } = {},
 ) {
-  useStorageModeStore.setState({ mode: opts.mode ?? 'local' })
+  useSessionStore.setState({ status: (opts.mode ?? 'local') === 'cloud' ? 'signedIn' : 'signedOut', uid: 'u1' })
   useProjectStore.setState({ projects, sprints: [], cloudDataLoaded: opts.loaded ?? false, projectRoles: opts.roles ?? {} })
   function Harness() {
     return <ProjectsTab onViewHistory={opts.onViewHistory} onLoadSample={vi.fn()} importState={useImportState()} />
@@ -59,7 +59,7 @@ afterEach(() => {
   cleanup()
   mockUser.current = null
   useProjectStore.setState({ projects: [], sprints: [], projectRoles: {}, cloudDataLoaded: false, shouldFocusNewProjectForm: false })
-  useStorageModeStore.setState({ mode: 'local' })
+  useSessionStore.setState({ status: 'signedOut', uid: null })
 })
 
 describe('a tile opens Sprint History (GAP-B31)', () => {
@@ -199,7 +199,7 @@ describe('focus when "Replace all data" closes with the import still waiting (v0
   // confirmation, the preview stayed, and focus was <body>.
   let importState: ReturnType<typeof useImportState> | null = null
   async function openReplaceAll() {
-    useStorageModeStore.setState({ mode: 'local' })
+    useSessionStore.setState({ status: 'signedOut', uid: null })
     useProjectStore.setState({ projects: ABC, sprints: [], cloudDataLoaded: false, projectRoles: {} })
     const file = JSON.stringify(useProjectStore.getState().exportData()) // Export All: a workspace file
     function Harness() {
@@ -250,11 +250,6 @@ describe('spacing (D23): 16 px from the heading row to the grid, 24 px around ev
   it('the cloud-pending note keeps mt-6', () => {
     renderTab(ABC, { mode: 'cloud', loaded: false })
     expect(classes(screen.getByRole('status'))).toContain('mt-6')
-  })
-
-  it('the not-in-cloud note keeps mt-6', () => {
-    renderTab(ABC, { mode: 'cloud', loaded: true, roles: { a: 'not-in-cloud' } })
-    expect(classes(screen.getByRole('note'))).toContain('mt-6')
   })
 
   it('the sharing panel, below the grid, keeps mt-6', () => {

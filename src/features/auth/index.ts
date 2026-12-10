@@ -3,6 +3,4 @@
 // See LICENSE file in the project root for full license text.
 
 export { UserMenu } from './components/UserMenu'
-export { CloudStorageModal } from './components/CloudStorageModal'
-export { StorageModeSection } from './components/StorageModeSection'
 export { SharingSection } from './components/SharingSection'

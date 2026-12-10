@@ -130,19 +130,18 @@ describe('AppShell — crosslink wiring', () => {
   })
 })
 
-// v0.50.4 (F6) — a WIRING fact, so structural (see the header). The Cloud Storage window returns
-// focus to the header's account button as it is when the window closes: signing out swaps that
-// button for another element, so the element that opened the window can be gone. The behaviour
-// (focus lands on the live button; with the opener alone it is lost) is CloudStorageModal.focus.test.tsx;
-// UserMenu's ref naming whichever button is shown is UserMenu.test.tsx.
-describe('AppShell — focus when Cloud Storage closes (v0.50.4)', () => {
+// v0.50.4 (F6) — a WIRING fact, so structural (see the header). The account window (ACCT26: the Account dialog's
+// slot, which replaced the Cloud Storage window) returns focus to the header's account button as it is when the
+// window closes: signing out swaps that button for another element, so the element that opened the window can be
+// gone. UserMenu's ref naming whichever button is shown is UserMenu.test.tsx.
+describe('AppShell — focus when the account window closes (v0.50.4)', () => {
   it('UserMenu fills the ref the window reads when it closes', () => {
     expect(SOURCE).toMatch(/^\s*const userMenuRef = useRef<HTMLButtonElement>\(null\)$/m)
     // v0.52.0: the chip is in the frame's brand row, AppHeader, which hands it both, unchanged.
-    expect(SOURCE).toMatch(/^\s*onOpenAccount=\{\(\) => setCloudModalOpen\(true\)\}$/m)
+    expect(SOURCE).toMatch(/^\s*onOpenAccount=\{\(\) => setAccountDialogOpen\(true\)\}$/m)
     expect(SOURCE).toMatch(/^\s*accountButtonRef=\{userMenuRef\}$/m)
     expect(HEADER).toMatch(/^\s*<UserMenu buttonRef=\{accountButtonRef\} onRequestOpen=\{onOpenAccount\} \/>$/m)
-    const modal = SOURCE.match(/^\s*<CloudStorageModal$([\s\S]*?)^\s*\/>$/m)?.[1] ?? ''
+    const modal = SOURCE.match(/^\s*<AccountDialogSlot$([\s\S]*?)^\s*\/>$/m)?.[1] ?? ''
     expect(modal).toMatch(/^\s*returnFocusTo=\{\(\) => userMenuRef\.current\}$/m)
   })
 })

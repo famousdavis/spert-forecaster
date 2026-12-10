@@ -37,7 +37,7 @@ import { leaveSharedProject, leaveRefusedText, leftProjectText } from './leave-p
 import { saveProject, cancelPendingSaves, SAVE_DEBOUNCE_MS } from '@/shared/firebase/firestore-driver'
 import { syncBus } from '@/shared/firebase/sync-bus'
 import { useProjectStore } from '@/shared/state/project-store'
-import { useStorageModeStore } from '@/shared/state/storage-mode-store'
+import { useSessionStore } from '@/features/account/lib/session-store'
 import type { FirestoreProjectDoc, SyncEvent } from '@/shared/firebase/types'
 import type { Project, Sprint } from '@/shared/types'
 
@@ -51,7 +51,7 @@ let events: SyncEvent[]
 let unsubscribe: () => void
 
 function seed() {
-  useStorageModeStore.setState({ mode: 'cloud' })
+  useSessionStore.setState({ status: 'signedIn', uid: 'u1' })
   useProjectStore.setState({
     projects: [project('own', 'Own'), project('p', 'Shared'), project('z', 'Last')],
     sprints: [sprint('s1', 'p'), sprint('s2', 'own')],
@@ -84,7 +84,7 @@ afterEach(() => {
   unsubscribe()
   cancelPendingSaves()
   vi.useRealTimers()
-  useStorageModeStore.setState({ mode: 'local' })
+  useSessionStore.setState({ status: 'signedOut', uid: null })
 })
 
 describe('pending writes: flush-first', () => {

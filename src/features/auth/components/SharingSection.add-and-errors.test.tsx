@@ -24,7 +24,7 @@ vi.mock('@/lib/feature-flags', () => ({
   },
 }))
 vi.mock('@/shared/providers/AuthProvider', () => ({ useAuth: () => ({ user: H.user }) }))
-vi.mock('@/shared/hooks/useStorageMode', () => ({ useStorageMode: () => ({ mode: 'cloud' }) }))
+vi.mock('@/features/account/lib/session-store', async (orig) => ({ ...(await orig<object>()), useAccountStatus: () => 'signedIn' }))
 vi.mock('@/shared/firebase/firestore-sharing', () => ({
   getProjectMembers: async () => [
     { uid: 'u1', email: 'owner@example.com', displayName: 'Owner', role: 'owner' },

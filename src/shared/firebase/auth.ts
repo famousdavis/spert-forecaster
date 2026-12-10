@@ -27,6 +27,8 @@ export async function signInWithGoogle(): Promise<User> {
   provider.addScope('openid')
   provider.addScope('profile')
   provider.addScope('email')
+  // ACCT26 §6.2: both providers show the account chooser, so a browser still signed in to someone else asks.
+  provider.setCustomParameters({ prompt: 'select_account' })
   const result = await signInWithPopup(auth, provider)
   return result.user
 }

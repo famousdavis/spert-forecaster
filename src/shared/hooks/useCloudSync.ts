@@ -24,6 +24,7 @@ import {
   flushPendingSaves,
   isProjectSaveOutstanding,
   cancelPendingProjectSaves,
+  debouncedWrites,
   SAVE_DEBOUNCE_MS,
 } from '@/shared/firebase/firestore-driver'
 import { mergeCloudView, type CloudMergeResult } from '@/shared/firebase/snapshot-merge'
@@ -32,10 +33,8 @@ import {
   deleteFailureText,
   importSaveFailureText,
   saveFailureText,
-  NOT_IN_CLOUD_SAVE_TEXT,
 } from '@/shared/firebase/firestore-errors'
 import { accessFromState, roleFromDoc, type ProjectAccess } from '@/shared/state/project-access'
-import { bumpSimulationGeneration } from '@/shared/lib/simulation-generation'
 import { auth } from '@/shared/firebase/config'
 import {
   projectToFirestoreDoc,
@@ -48,6 +47,8 @@ import type { FirestoreProjectDoc, SyncEvent } from '@/shared/firebase/types'
 import { guardCloudProjectDoc, type CloudLoadRule } from '@/shared/firebase/cloud-load-guard'
 import type { Project, Sprint } from '@/shared/types'
 import { getWorkspaceId } from '@/shared/state/storage'
+import { registerSyncStop } from '@/features/account/lib/syncStop'
+import { addFlusher, addPendingPeek } from '@/features/account/lib/writeRegistry'
 
 /** A document the cloud load set something aside in: its id, its name if it has one, and why. */
 export interface CloudLoadNote {
@@ -145,21 +146,6 @@ function applyCloudView(merged: CloudMergeResult, roles: Record<string, ProjectA
 }
 
 /**
- * The entries for a store Brief 40's zero-project guard keeps (Brief 39, V1):
- * the cloud returned nothing for this account, so every project the store
- * holds is `not-in-cloud` — except one this browser is creating, which no view
- * can contain yet and which stays the user's own (no entry → `owner`).
- */
-function notInCloudRoles(
-  projects: Project[],
-  isBeingCreated: (projectId: string) => boolean
-): Record<string, ProjectAccess> {
-  const roles: Record<string, ProjectAccess> = {}
-  for (const p of projects) if (!isBeingCreated(p.id)) roles[p.id] = 'not-in-cloud'
-  return roles
-}
-
-/**
  * Waits between attempts at the first cloud load after a TRANSIENT failure; the
  * last value repeats. A browser 'online' event, or Try again, cuts a wait short.
  */
@@ -195,13 +181,14 @@ const isProjectEvent = (event: SyncEvent): event is Extract<SyncEvent, { type: `
   event.type.startsWith('project:')
 
 /**
- * Cloud sync hook — activates Firestore sync when in cloud mode.
+ * The account's sync (ACCT26: active while a session is SETTLED signed in; the caller passes the settled user, else
+ * null). There is no storage mode.
  * Subscribes to:
  *   - Firestore onSnapshot for incoming changes (Firestore → Zustand)
  *   - Sync bus for outgoing changes (Zustand → Firestore)
  */
-export function useCloudSync(user: User | null, mode: 'local' | 'cloud') {
-  const isActive = mode === 'cloud' && !!user
+export function useCloudSync(user: User | null) {
+  const isActive = !!user
   const userRef = useRef(user)
   // Intentional latest-value ref write during render. userRef is only consumed
   // inside sync-bus effect callbacks, never during render itself. Moving to
@@ -219,25 +206,10 @@ export function useCloudSync(user: User | null, mode: 'local' | 'cloud') {
     const uid = user.uid
     let cancelled = false
 
-    // Brief 39, V1. The stored projects are the cloud view of the account whose
-    // first load last succeeded here (`cloudAccountId`). Another account must
-    // never see them — whether or not anyone signed out in between — so they
-    // are cleared before this account's first load, with what a sign-out clears
-    // (performSignOutCleanup) except the storage mode: this account is mid-load.
-    // The previous run's cleanup has already cancelled its pending saves.
-    // docMetaRef is a component ref that outlives this effect: it is emptied
-    // too, so no owner or members of a previous session can reach this one's
-    // writes.
+    // ACCT26: a new session starts from a store the AuthProvider has already reset (becoming signed in, a change of
+    // person), so nothing of another account is in memory here. docMetaRef is a component ref that outlives this
+    // effect: it is emptied, so no owner or members of a previous session can reach this one's writes.
     docMetaRef.current.clear()
-    const atStart = useProjectStore.getState()
-    if (atStart.cloudAccountId !== '' && atStart.cloudAccountId !== uid) {
-      bumpSimulationGeneration()                              // discard the previous account's runs
-      atStart.clearProjectsOnAccountChange()
-      useSettingsStore.getState().clearSettingsOnSignOut()    // Export Attribution: the next account must not export as this one
-      // As at every other call site that clears the projects: the previous
-      // account's AI pairing ends with its session.
-      syncBus.emit({ type: 'ai:session-teardown', reason: 'signout' })
-    }
     let unsubscribeSnapshot: (() => void) | null = null
     let unsubscribeSyncBus: (() => void) | null = null
 
@@ -319,9 +291,6 @@ export function useCloudSync(user: User | null, mode: 'local' | 'cloud') {
         const s = useProjectStore.getState()
         const p = s.projects.find((proj) => proj.id === projectId)
         if (!p) continue
-        // Brief 39 (V5): an edit never creates a project that no cloud view of
-        // this account contains — at unload either, as in Branch A's timer.
-        if (accessFromState(s, projectId) === 'not-in-cloud') continue   // nothing sent; no toast — the page is unloading
         const doc = projectToFirestoreDoc(
           p,
           s.sprints,
@@ -352,13 +321,6 @@ export function useCloudSync(user: User | null, mode: 'local' | 'cloud') {
     // hook in v0.26.0 to support cross-app email→uid resolution for the
     // bulk-invitation system.
 
-    // Closure-local sentinel for the snapshot data-loss guard (I1).
-    // Limits the guard to the first snapshot of each cloud session so
-    // access-revocation events on subsequent snapshots propagate to the
-    // local store. Reset implicitly on every effect re-run (sign-out →
-    // re-sign-in creates a new closure with snapshotEverReceived = false).
-    let snapshotEverReceived = false
-
     // Documents the cloud load has already told the user about (W4), so a
     // document that fails its checks is reported once, not on every snapshot.
     const cloudLoadNotified = new Set<string>()
@@ -374,39 +336,18 @@ export function useCloudSync(user: User | null, mode: 'local' | 'cloud') {
       reportCloudLoadNotes(notes, cloudLoadNotified)
       latestViewIds = new Set(projectDocs.keys())
 
-      // Data-loss guard: if cloud is empty but local has projects, skip
-      // replacement on initial load. This prevents wiping un-migrated local
-      // data when cloud mode activates without a prior upload.
+      // ACCT26: the zero-project guard is gone. Signed in, the store holds only the account's projects (the session
+      // started from a reset store), so an empty account is an empty list. A project created on this device while
+      // the load was outstanding is the only store project the account is allowed to lack.
       const store = useProjectStore.getState()
-      if (projects.length === 0 && store.projects.length > 0) {
-        console.warn(
-          `Cloud returned 0 projects but local has ${store.projects.length} — skipping initial replacement to protect local data`
-        )
-        // Kept, but in no view for this account: read only (V1). A project
-        // created here while the load was outstanding is released as a create
-        // below, and stays the user's own.
-        //
-        // ⚠️ heldProjectIds holds every project WRITTEN during the load, not only
-        // the ones created then, so a pre-existing project written during the
-        // load would be exempt too, and its released write would create it as
-        // this user's own. Safe only because nothing can write one then: the
-        // loading panel covers every edit control, and the crosslink receiver
-        // only previews in cloud mode. If a write path ever reaches a stored
-        // project during the load, exempt only the projects created then.
-        store.setProjectRoles(notInCloudRoles(store.projects, (projectId) => heldProjectIds.has(projectId)))
-        latestView = null
-      } else {
-        // A project created on this device while the load was outstanding is the
-        // only store project the cloud is allowed to lack.
-        const heldNew = (projectId: string) => heldProjectIds.has(projectId) && !projectDocs.has(projectId)
-        const merged = mergeCloudView(store, { projects, sprints }, {
-          isProtected: heldNew,
-          isCreateUnconfirmed: heldNew,
-          isDeletePending: () => false,
-        })
-        applyCloudView(merged, roles)
-        latestView = { projects, sprints, roles }
-      }
+      const heldNew = (projectId: string) => heldProjectIds.has(projectId) && !projectDocs.has(projectId)
+      const merged = mergeCloudView(store, { projects, sprints }, {
+        isProtected: heldNew,
+        isCreateUnconfirmed: heldNew,
+        isDeletePending: () => false,
+      })
+      applyCloudView(merged, roles)
+      latestView = { projects, sprints, roles }
 
       baselineReady = true
       store.setCloudLoadRetrying(false)
@@ -474,9 +415,13 @@ export function useCloudSync(user: User | null, mode: 'local' | 'cloud') {
         transientFailures++
         return waitForRetry(delayMs)
       }
+      // ACCT26 §9.4 (R3): "will keep trying" must be true, so a failure no retry can obviously cure is retried on the
+      // same timer too, with no click; only its wording differs.
       store.setCloudLoadRetrying(false)
       store.setCloudLoadError({ code: loadErrorCode(err) })
-      return waitForRetry(null)
+      const delayMs = FIRST_LOAD_RETRY_MS[Math.min(transientFailures, FIRST_LOAD_RETRY_MS.length - 1)]
+      transientFailures++
+      return waitForRetry(delayMs)
     }
 
     /**
@@ -552,23 +497,6 @@ export function useCloudSync(user: User | null, mode: 'local' | 'cloud') {
         reportCloudLoadNotes(notes, cloudLoadNotified)
         latestViewIds = new Set(projectDocs.keys())
 
-        // Data-loss guard (I1) — fires AT MOST ONCE per cloud session. After
-        // the first snapshot, subsequent empty snapshots propagate so that
-        // legitimate access-revocation reaches the local store.
-        if (!snapshotEverReceived) {
-          snapshotEverReceived = true
-          const localProjects = useProjectStore.getState().projects
-          if (projects.length === 0 && localProjects.length > 0) {
-            console.warn(
-              `Cloud snapshot returned 0 projects but local has ${localProjects.length} — ` +
-              `skipping first snapshot to protect local data`
-            )
-            useProjectStore.getState().setProjectRoles(notInCloudRoles(localProjects, isCreateUnconfirmed))
-            latestView = null
-            return
-          }
-        }
-
         latestView = { projects, sprints, roles }
         applyLatestView()
       })
@@ -635,15 +563,6 @@ export function useCloudSync(user: User | null, mode: 'local' | 'cloud') {
                 // Brief 39: the refusal text follows the access the user had
                 // when the write was issued, not when it settles.
                 const access = accessFromState(s, projectId)
-                if (access === 'not-in-cloud') {
-                  // Brief 39 (V5): no cloud view of this account contains this
-                  // project — it may be someone else's, deleted, or never
-                  // written. An edit never creates it (flushPendingCreates
-                  // skips it too). Nothing is sent; it leaves at the next
-                  // applied view, like every not-in-cloud project.
-                  toast.error(NOT_IN_CLOUD_SAVE_TEXT)
-                  return
-                }
 
                 const doc = projectToFirestoreDoc(
                   p,
@@ -924,6 +843,16 @@ export function useCloudSync(user: User | null, mode: 'local' | 'cloud') {
 
     setup()
 
+    // ACCT26 (§8.1 K8): a sign-out's flush sends what waits out a debounce, and a hold names it without sending it.
+    const unregisterFlusher = addFlusher(() => {
+      flushPendingCreates()
+      flushPendingSaves()
+    })
+    const unregisterPeek = addPendingPeek(() => {
+      const d = debouncedWrites()
+      return { projectIds: [...pendingCreateTimers.keys(), ...d.projectIds], other: d.other }
+    })
+
     // --- Flush on beforeunload ---
     // v0.28.3 L3 (UX): if the user signs out and immediately closes the tab,
     // the listener can fire AFTER `firebaseSignOut()` has revoked the token
@@ -949,7 +878,12 @@ export function useCloudSync(user: User | null, mode: 'local' | 'cloud') {
     // finds no pending timers).
     window.addEventListener('pagehide', handleBeforeUnload)
 
-    return () => {
+    let stopped = false
+    const stop = () => {
+      if (stopped) return
+      stopped = true
+      unregisterFlusher()
+      unregisterPeek()
       // Set cancelled = true FIRST. If setup() is suspended at an await, the
       // next microtask resumes and hits its `cancelled` checks — so
       // setCloudDataLoaded(true) is suppressed and cleanup's false wins
@@ -977,6 +911,13 @@ export function useCloudSync(user: User | null, mode: 'local' | 'cloud') {
       for (const t of pendingCreateTimers.values()) clearTimeout(t)
       pendingCreateTimers.clear()
       cancelPendingSaves()
+    }
+    // ACCT26 (§8 step 1): the shared steps stop the sync explicitly, before any React state changes; React's own
+    // teardown then finds it stopped.
+    registerSyncStop(stop)
+    return () => {
+      registerSyncStop(null)
+      stop()
     }
   }, [isActive, user])
 }

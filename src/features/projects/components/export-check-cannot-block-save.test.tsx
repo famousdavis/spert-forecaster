@@ -13,7 +13,6 @@ vi.mock('@/shared/state/export-check', () => ({
   checkExportedFile: () => { throw new Error('check defect') },
 }))
 vi.mock('@/shared/providers/AuthProvider', () => ({ useAuth: () => ({ user: null }) }))
-vi.mock('@/shared/hooks/useStorageMode', () => ({ useStorageMode: () => ({ mode: 'local', setMode: vi.fn() }) }))
 vi.mock('@/shared/firebase/firestore-driver', () => ({ loadOwnedProjectIds: vi.fn().mockResolvedValue(new Set()) }))
 vi.mock('@/shared/firebase/config', () => ({ auth: null }))
 vi.mock('@/shared/firebase/sync-bus', () => ({ syncBus: { emit: vi.fn(), subscribe: () => () => {} } }))

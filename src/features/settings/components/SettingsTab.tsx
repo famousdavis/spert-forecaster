@@ -10,7 +10,6 @@ import { CHART_FONT_SIZE_LABELS, type ChartFontSize, DISTRIBUTION_TYPES, DISTRIB
 import { useTheme, type Theme } from '@/shared/hooks/useTheme'
 import { MIN_PERCENTILE, MAX_PERCENTILE, SELECTABLE_PERCENTILES } from '@/features/forecast/constants'
 import { cn } from '@/lib/utils'
-import { StorageModeSection } from '@/features/auth/components/StorageModeSection'
 import { ExportProjectsSection } from './ExportProjectsSection'
 
 const sectionHeaderClass = 'text-lg font-semibold text-spert-blue mb-4'
@@ -131,9 +130,6 @@ export function SettingsTab() {
       <p className="text-sm text-spert-text-muted dark:text-gray-400 italic">
         Global preferences for simulation and display
       </p>
-
-      {/* Storage */}
-      <StorageModeSection />
 
       {/* Simulation Settings */}
       <section>

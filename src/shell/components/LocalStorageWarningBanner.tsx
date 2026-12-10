@@ -5,17 +5,18 @@
 'use client'
 
 import { useState } from 'react'
-import { useStorageMode } from '@/shared/hooks/useStorageMode'
+import { useAccountStatus } from '@/features/account/lib/session-store'
 import { useSettingsStore } from '@/shared/state/settings-store'
 
 export function LocalStorageWarningBanner() {
-  const { mode } = useStorageMode()
+  // §9.2: shown only once the page has settled signed out; hidden while restoring and signed in.
+  const status = useAccountStatus()
   const suppressLocalStorageWarning = useSettingsStore((s) => s.suppressLocalStorageWarning)
-  const shouldShow = mode === 'local' && !suppressLocalStorageWarning
+  const shouldShow = status === 'signedOut' && !suppressLocalStorageWarning
   if (!shouldShow) return null
   // Remount via key so toggling the conditions off-then-on resets the
   // in-memory dismissal state (matches the pre-refactor effect behavior).
-  return <DismissibleBanner key={`${mode}-${String(suppressLocalStorageWarning)}`} />
+  return <DismissibleBanner key={`${status}-${String(suppressLocalStorageWarning)}`} />
 }
 
 function DismissibleBanner() {

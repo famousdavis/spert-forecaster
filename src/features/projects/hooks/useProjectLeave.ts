@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { Project } from '@/shared/types'
 import { useProjectStore } from '@/shared/state/project-store'
 import { canLeaveProject } from '@/shared/state/project-access'
-import { useStorageMode } from '@/shared/hooks/useStorageMode'
+import { useAccountStatus } from '@/features/account/lib/session-store'
 import { focusAfterTileLeaves, resolveFocusTarget, type TileFocusTarget } from '../lib/tile-focus'
 import { leaveSharedProject } from '../lib/leave-project'
 
@@ -30,19 +30,19 @@ interface UseProjectLeaveArgs {
  * nothing.
  *
  * `canLeave` is the gate: a member who is not the owner (projectRoles, whose role comes from the
- * `owner` field), signed in, in cloud mode, once the first cloud load has succeeded.
+ * `owner` field), signed in (ACCT26: settled), once the account's first load has succeeded.
  */
 export function useProjectLeave({ uid, shown, rootRef, newProjectRef }: UseProjectLeaveArgs) {
   const [pending, setPending] = useState<{ projectId: string; projectName: string } | null>(null)
   const [focusRequest, setFocusRequest] = useState<{ target: TileFocusTarget } | null>(null)
   const inFlight = useRef(false)
-  const { mode } = useStorageMode()
+  const status = useAccountStatus()
   const cloudDataLoaded = useProjectStore((state) => state.cloudDataLoaded)
   const projectRoles = useProjectStore((state) => state.projectRoles)
 
   const canLeave = useCallback(
-    (projectId: string) => !!uid && mode === 'cloud' && cloudDataLoaded && canLeaveProject(projectRoles[projectId]),
-    [uid, mode, cloudDataLoaded, projectRoles],
+    (projectId: string) => !!uid && status === 'signedIn' && cloudDataLoaded && canLeaveProject(projectRoles[projectId]),
+    [uid, status, cloudDataLoaded, projectRoles],
   )
 
   const request = useCallback(

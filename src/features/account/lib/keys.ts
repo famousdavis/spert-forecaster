@@ -150,7 +150,7 @@ export function readTosPending(): TosPending | null {
 
 /**
  * The legacy storage mode as v0.21.0–v0.55.1 wrote it: the raw string. Every release wrote it raw (Rev-ACCT-FC-L-16);
- * a JSON envelope is parsed too, defensively, as `storage-mode-store.ts` did.
+ * a JSON envelope is parsed too, defensively, as the v0.24.2–v0.55.1 mode store did.
  */
 export function readLegacyMode(): 'local' | 'cloud' {
   const raw = lsGet(LEGACY_MODE_KEY)

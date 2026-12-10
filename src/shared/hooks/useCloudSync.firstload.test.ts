@@ -83,7 +83,7 @@ function loadsFailing(...failures: unknown[]) {
 describe('a transient first-load failure (the cloud can\'t be reached)', () => {
   it('W-3 retries after 2, 4, 8, 16, 30 and 30 seconds, toasting once (known-bad: no wait between attempts)', async () => {
     loadsFailing(...Array.from({ length: 6 }, unavailable))
-    renderHook(() => useCloudSync(user, 'cloud'))
+    renderHook(() => useCloudSync(user))
     await advance(0)
     expect(state().cloudLoadRetrying).toBe(true)
     expect(state().cloudLoadError).toBeNull()
@@ -96,7 +96,7 @@ describe('a transient first-load failure (the cloud can\'t be reached)', () => {
 
   it('Try again retries at once, without waiting for the backoff (known-bad: Try again does nothing)', async () => {
     loadsFailing(unavailable())
-    renderHook(() => useCloudSync(user, 'cloud'))
+    renderHook(() => useCloudSync(user))
     await advance(0)
     expect(loadTimes).toHaveLength(1)
     await pressTryAgain()
@@ -106,25 +106,29 @@ describe('a transient first-load failure (the cloud can\'t be reached)', () => {
   })
 })
 
-describe('any other first-load failure waits for Try again (known-bad: retry everything)', () => {
-  it('permission-denied shows the error, and neither time nor an online event retries it; Try again does', async () => {
-    loadsFailing(refused())
-    renderHook(() => useCloudSync(user, 'cloud'))
+// ACCT26 §9.4 (R3): "will keep trying" must be true, so every first-load failure is retried with no click, on the
+// backoff timer (and the online wake); only the panel's wording differs. Before v0.56.0 these waited for Try again.
+describe('any other first-load failure is retried on the timer too, with no click (known-bad: waits for Try again)', () => {
+  it('permission-denied shows the error, is retried on the timer with no click, and Try again still works', async () => {
+    loadsFailing(refused(), refused(), refused())
+    renderHook(() => useCloudSync(user))
     await advance(0)
     expect(state().cloudLoadError).toEqual({ code: 'permission-denied' })
     expect(state().cloudLoadRetrying).toBe(false)
     expect(state().cloudDataLoaded).toBe(false)
-    await advance(10 * 60_000)
-    await goOnline()
-    expect(loadTimes).toHaveLength(1)
-    await pressTryAgain()
+    await advance(2000)
     expect(loadTimes).toHaveLength(2)
+    expect(state().cloudLoadError).toEqual({ code: 'permission-denied' })
+    await goOnline()
+    expect(loadTimes).toHaveLength(3)
+    await pressTryAgain()
+    expect(loadTimes).toHaveLength(4)
     expect(state().cloudDataLoaded).toBe(true)
     expect(state().cloudLoadError).toBeNull()
     expect(vi.mocked(toast.error)).toHaveBeenCalledTimes(1)
   })
 
-  it('P-PERM a data error while applying the baseline shows the error with the exception\'s name, and is not retried', async () => {
+  it('P-PERM a data error while applying the baseline shows the error with the exception\'s name, and is retried on the timer', async () => {
     // W4: a malformed DOCUMENT no longer throws here. It loads without what
     // failed its checks (the next describe). So the data error is raised by
     // the store instead, which is still a path the baseline can throw on.
@@ -135,13 +139,12 @@ describe('any other first-load failure waits for Try again (known-bad: retry eve
     useProjectStore.setState({ replaceProjectsFromCloud: () => { throw new TypeError('store refused') } })
     try {
       vi.mocked(loadProjects).mockImplementation(() => { loadTimes.push(Date.now()); return Promise.resolve(new Map([['p', doc]])) })
-      renderHook(() => useCloudSync(user, 'cloud'))
+      renderHook(() => useCloudSync(user))
       await advance(0)
       expect(state().cloudLoadError).toEqual({ code: 'TypeError' })
       expect(state().cloudDataLoaded).toBe(false)
-      await advance(10 * 60_000)
-      await goOnline()
-      expect(loadTimes).toHaveLength(1)
+      await advance(2000)
+      expect(loadTimes).toHaveLength(2)
     } finally {
       useProjectStore.setState({ replaceProjectsFromCloud: replace })
     }
@@ -149,7 +152,7 @@ describe('any other first-load failure waits for Try again (known-bad: retry eve
 
   it('a codeless, nameless exception shows "unknown"', async () => {
     loadsFailing({})
-    renderHook(() => useCloudSync(user, 'cloud'))
+    renderHook(() => useCloudSync(user))
     await advance(0)
     expect(state().cloudLoadError).toEqual({ code: 'unknown' })
   })
@@ -159,7 +162,7 @@ describe('any other first-load failure waits for Try again (known-bad: retry eve
     vi.mocked(loadProjects)
       .mockImplementationOnce(() => { loadTimes.push(Date.now()); return Promise.reject(refused()) })
       .mockImplementationOnce(() => { loadTimes.push(Date.now()); return new Promise((resolve) => { finish = resolve }) })
-    renderHook(() => useCloudSync(user, 'cloud'))
+    renderHook(() => useCloudSync(user))
     await advance(0)
     await pressTryAgain()
     expect(loadTimes).toHaveLength(2)
@@ -174,7 +177,7 @@ describe('any other first-load failure waits for Try again (known-bad: retry eve
 describe('teardown during a first-load wait', () => {
   it('wakes the wait, clears the failure state, and nothing sets it again', async () => {
     loadsFailing(refused())
-    const { unmount } = renderHook(() => useCloudSync(user, 'cloud'))
+    const { unmount } = renderHook(() => useCloudSync(user))
     await advance(0)
     expect(state().cloudLoadError).toEqual({ code: 'permission-denied' })
     unmount()
@@ -203,7 +206,7 @@ describe('W4 — a project document another user wrote cannot block the first lo
 
   it('W4-L1 loads every project, the malformed one without its sprints, and tells the user once (known-bad: the error panel, for good)', async () => {
     vi.mocked(loadProjects).mockImplementation(() => Promise.resolve(new Map([['a', good('Alpha')], ['b', malformed], ['c', good('Gamma')]])))
-    renderHook(() => useCloudSync(user, 'cloud'))
+    renderHook(() => useCloudSync(user))
     await advance(0)
     expect(state().cloudLoadError).toBeNull()
     expect(state().cloudDataLoaded).toBe(true)
@@ -217,7 +220,7 @@ describe('W4 — a project document another user wrote cannot block the first lo
     let raise: ((docs: Map<string, FirestoreProjectDoc>) => void) | undefined
     vi.mocked(subscribeToUserProjects).mockImplementation((_uid, cb) => { raise = cb; return () => {} })
     vi.mocked(loadProjects).mockImplementation(() => Promise.resolve(new Map([['a', good('Alpha')], ['b', malformed]])))
-    renderHook(() => useCloudSync(user, 'cloud'))
+    renderHook(() => useCloudSync(user))
     await advance(0)
     await act(async () => { raise!(new Map([['a', good('Alpha renamed')], ['b', malformed]])) })
     expect(state().projects.map((p) => p.name)).toEqual(['Alpha renamed', 'Shared with you'])
@@ -235,7 +238,7 @@ describe('W4 — a project document another user wrote cannot block the first lo
     // A document that lists you, carrying a sprint that names YOUR project.
     const other = { ...good('Shared with you'), owner: 'someone-else', members: { 'user-1': 'viewer' }, sprints: [sprint('planted', 'x', 2)] } as unknown as FirestoreProjectDoc
     vi.mocked(loadProjects).mockImplementation(() => Promise.resolve(new Map([['x', mine], ['y', other]])))
-    renderHook(() => useCloudSync(user, 'cloud'))
+    renderHook(() => useCloudSync(user))
     await advance(0)
     expect(state().sprints.filter((s) => s.projectId === 'x').map((s) => s.id)).toEqual(['x1'])
 

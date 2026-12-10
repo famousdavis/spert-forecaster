@@ -60,6 +60,7 @@ import {
   subscribeToUserProjects,
   loadSettings,
   isProjectSaveOutstanding,
+  cancelPendingSaves,
   SAVE_DEBOUNCE_MS,
 } from '@/shared/firebase/firestore-driver'
 import { syncBus } from '@/shared/firebase/sync-bus'
@@ -158,7 +159,7 @@ afterEach(() => {
 // ── cloudDataLoaded hydration signal ─────────────────────────────────────────
 describe('useCloudSync — cloudDataLoaded signal (pitfall #88)', () => {
   it('sets cloudDataLoaded true after successful loadProjects', async () => {
-    renderHook(() => useCloudSync(mockUser, 'cloud'))
+    renderHook(() => useCloudSync(mockUser))
     await waitFor(() =>
       expect(useProjectStore.getState().cloudDataLoaded).toBe(true),
     )
@@ -173,7 +174,7 @@ describe('useCloudSync — cloudDataLoaded signal (pitfall #88)', () => {
       .mockRejectedValueOnce(Object.assign(new Error('offline'), { code: 'unavailable' }))
       .mockResolvedValue(new Map())
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    renderHook(() => useCloudSync(mockUser, 'cloud'))
+    renderHook(() => useCloudSync(mockUser))
     await waitFor(() => expect(useProjectStore.getState().cloudLoadRetrying).toBe(true))
     expect(useProjectStore.getState().cloudDataLoaded).toBe(false)
     expect(useProjectStore.getState().cloudLoadError).toBeNull()
@@ -185,21 +186,20 @@ describe('useCloudSync — cloudDataLoaded signal (pitfall #88)', () => {
     expect(vi.mocked(loadProjects)).toHaveBeenCalledTimes(2)
   })
 
-  it('sets cloudDataLoaded true when data-loss guard fires (cloud empty, local non-empty)', async () => {
+  it('ACCT26: an empty account is an empty list — the zero-project guard is gone (known-bad: the guard kept the store)', async () => {
     useProjectStore.setState({
-      projects: [makeProject({ id: 'local-1', name: 'Local' })],
+      projects: [makeProject({ id: 'stale-1', name: 'Stale' })],
     })
     vi.mocked(loadProjects).mockResolvedValue(new Map())
-    renderHook(() => useCloudSync(mockUser, 'cloud'))
+    renderHook(() => useCloudSync(mockUser))
     await waitFor(() =>
       expect(useProjectStore.getState().cloudDataLoaded).toBe(true),
     )
-    // Local projects must NOT have been replaced by the empty cloud
-    expect(useProjectStore.getState().projects).toHaveLength(1)
+    expect([useProjectStore.getState().projects, useProjectStore.getState().projectRoles]).toEqual([[], {}])
   })
 
   it('resets cloudDataLoaded to false on cleanup', async () => {
-    const { unmount } = renderHook(() => useCloudSync(mockUser, 'cloud'))
+    const { unmount } = renderHook(() => useCloudSync(mockUser))
     await waitFor(() =>
       expect(useProjectStore.getState().cloudDataLoaded).toBe(true),
     )
@@ -213,7 +213,7 @@ describe('useCloudSync — cloudDataLoaded signal (pitfall #88)', () => {
     const addSpy = vi.spyOn(window, 'addEventListener')
     const removeSpy = vi.spyOn(window, 'removeEventListener')
     try {
-      const { unmount } = renderHook(() => useCloudSync(mockUser, 'cloud'))
+      const { unmount } = renderHook(() => useCloudSync(mockUser))
       await waitFor(() =>
         expect(useProjectStore.getState().cloudDataLoaded).toBe(true),
       )
@@ -237,7 +237,7 @@ describe('useCloudSync — project:import of a replaced project keeps its sharin
   // snapshot callback to populate docMetaRef and the latest view, then sets the
   // post-import Zustand state: the same id, with the file's content.
   async function setupForImportTest(existingId: string, existingDoc: FirestoreProjectDoc) {
-    renderHook(() => useCloudSync(mockUser, 'cloud'))
+    renderHook(() => useCloudSync(mockUser))
     await waitFor(() => {
       expect(useProjectStore.getState().cloudDataLoaded).toBe(true)
       expect(capturedSnapshotCallback).toBeDefined()
@@ -286,7 +286,7 @@ describe('useCloudSync — project:import of a replaced project keeps its sharin
 //
 describe('useCloudSync — snapshot user-guard and data-loss sentinel', () => {
   it('user-guard: rejects snapshot when auth.currentUser is null (post-sign-out)', async () => {
-    renderHook(() => useCloudSync(mockUser, 'cloud'))
+    renderHook(() => useCloudSync(mockUser))
     await waitFor(() => {
       expect(useProjectStore.getState().cloudDataLoaded).toBe(true)
       expect(capturedSnapshotCallback).toBeDefined()
@@ -299,7 +299,7 @@ describe('useCloudSync — snapshot user-guard and data-loss sentinel', () => {
   })
 
   it('user-guard: rejects snapshot when a different user is signed in (user-switch race)', async () => {
-    renderHook(() => useCloudSync(mockUser, 'cloud'))
+    renderHook(() => useCloudSync(mockUser))
     await waitFor(() => expect(capturedSnapshotCallback).toBeDefined())
     mutableAuth.currentUser = { uid: 'user-2' } as import('firebase/auth').User
     await act(async () => {
@@ -308,18 +308,9 @@ describe('useCloudSync — snapshot user-guard and data-loss sentinel', () => {
     expect(useProjectStore.getState().projects).toHaveLength(0)
   })
 
-  it('sentinel: skips first snapshot when cloud is empty and local has projects', async () => {
-    useProjectStore.setState({ projects: [makeProject({ id: 'local-1' })], sprints: [] })
-    vi.mocked(loadProjects).mockResolvedValue(new Map())
-    renderHook(() => useCloudSync(mockUser, 'cloud'))
-    await waitFor(() => expect(capturedSnapshotCallback).toBeDefined())
-    await act(async () => { capturedSnapshotCallback!(new Map()) })
-    expect(useProjectStore.getState().projects).toHaveLength(1)
-  })
-
   it('sentinel: second empty snapshot propagates (revocation reaches local store)', async () => {
     vi.mocked(loadProjects).mockResolvedValue(new Map())
-    renderHook(() => useCloudSync(mockUser, 'cloud'))
+    renderHook(() => useCloudSync(mockUser))
     await waitFor(() => expect(capturedSnapshotCallback).toBeDefined())
     // First snapshot — non-empty, populates store and flips sentinel = true
     await act(async () => {
@@ -331,43 +322,17 @@ describe('useCloudSync — snapshot user-guard and data-loss sentinel', () => {
     await waitFor(() => expect(useProjectStore.getState().projects).toHaveLength(0))
   })
 
-  it('sentinel: resets on sign-out and re-sign-in (new effect closure)', async () => {
-    useProjectStore.setState({ projects: [makeProject({ id: 'local-1' })], sprints: [] })
+  it('ACCT26: the shared steps stop the sync explicitly, and React\'s own teardown then finds it stopped', async () => {
+    const { stopSync } = await import('@/features/account/lib/syncStop')
     vi.mocked(loadProjects).mockResolvedValue(new Map())
-    // ⚠️ Generics pinned explicitly. renderHook infers Props from initialProps,
-    // so `mode: 'cloud' as const` narrowed the prop type to the literal 'cloud'
-    // and `user` to non-null — which made the sign-out rerender below, the whole
-    // point of this test, a type error the annotation on the callback could not
-    // override.
-    type SyncProps = { user: typeof mockUser | null; mode: 'local' | 'cloud' }
-    const { rerender } = renderHook<ReturnType<typeof useCloudSync>, SyncProps>(
-      ({ user, mode }) => useCloudSync(user, mode),
-      { initialProps: { user: mockUser, mode: 'cloud' } },
-    )
-    await waitFor(() => {
-      expect(useProjectStore.getState().cloudDataLoaded).toBe(true)
-      expect(capturedSnapshotCallback).toBeDefined()
-    })
-    // First session: empty first snapshot → sentinel fires, local preserved
-    await act(async () => { capturedSnapshotCallback!(new Map()) })
-    expect(useProjectStore.getState().projects).toHaveLength(1)
-    // Sign out — teardown discards the first closure (its sentinel goes with it)
-    act(() => { rerender({ user: null, mode: 'local' }) })
-    // Restore local state for second session
-    useProjectStore.setState({
-      projects: [makeProject({ id: 'local-1' })],
-      sprints: [],
-      cloudDataLoaded: false,
-    })
-    // Re-sign-in — new effect, new closure, snapshotEverReceived = false
-    act(() => { rerender({ user: mockUser, mode: 'cloud' }) })
-    await waitFor(() => {
-      expect(useProjectStore.getState().cloudDataLoaded).toBe(true)
-      expect(capturedSnapshotCallback).toBeDefined()
-    })
-    // Second session: empty first snapshot → guard fires AGAIN (sentinel reset)
-    await act(async () => { capturedSnapshotCallback!(new Map()) })
-    expect(useProjectStore.getState().projects).toHaveLength(1)
+    const { unmount } = renderHook(() => useCloudSync(mockUser))
+    await waitFor(() => expect(useProjectStore.getState().cloudDataLoaded).toBe(true))
+    vi.mocked(cancelPendingSaves).mockClear()
+    stopSync()
+    expect(useProjectStore.getState().cloudDataLoaded).toBe(false)
+    expect(vi.mocked(cancelPendingSaves)).toHaveBeenCalledTimes(1)
+    unmount()
+    expect(vi.mocked(cancelPendingSaves)).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -415,11 +380,15 @@ describe('useCloudSync — new-project create path (v0.35.1)', () => {
   }
 
   async function setupHook() {
-    const handle = renderHook(() => useCloudSync(mockUser, 'cloud'))
+    // ACCT26: the zero-project guard is gone, so the empty baseline empties the store. The projects these tests seed
+    // are ones created after the load: put back once it has landed.
+    const created = { projects: useProjectStore.getState().projects, sprints: useProjectStore.getState().sprints }
+    const handle = renderHook(() => useCloudSync(mockUser))
     await waitFor(() => {
       expect(useProjectStore.getState().cloudDataLoaded).toBe(true)
       expect(capturedSyncBusHandler).toBeDefined()
     })
+    useProjectStore.setState(created)
     vi.useFakeTimers()
     return handle
   }
@@ -818,7 +787,7 @@ describe('useCloudSync — new-project create path (v0.35.1)', () => {
       projects: [makeProject({ id: projectId })],
       sprints: [],
     })
-    const handle = renderHook(({ u }) => useCloudSync(u, 'cloud'), {
+    const handle = renderHook(({ u }) => useCloudSync(u), {
       initialProps: { u: mockUser as typeof mockUser | null },
     })
     await waitFor(() => {

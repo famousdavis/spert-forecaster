@@ -14,8 +14,8 @@ const H = vi.hoisted(() => ({
   user: null as { uid: string; email: string; displayName: string } | null,
   mode: 'local' as 'local' | 'cloud',
 }))
-vi.mock('@/shared/providers/AuthProvider', () => ({ useAuth: () => ({ user: H.user }) }))
-vi.mock('@/shared/hooks/useStorageMode', () => ({ useStorageMode: () => ({ mode: H.mode }) }))
+// ACCT26: the chip reads the settled session; a signed-in user is the account (no local-signed-in state).
+vi.mock('@/shared/providers/AuthProvider', () => ({ useAuth: () => ({ user: H.user, status: H.user && H.mode === 'cloud' ? 'signedIn' : 'signedOut' }) }))
 
 import { UserMenu } from './UserMenu'
 
@@ -26,7 +26,6 @@ const SIGNED_IN = { uid: 'u1', email: 'ada@example.com', displayName: 'Ada Lovel
 describe('UserMenu buttonRef names the button shown', () => {
   it.each([
     ['signed out', null, 'local', 'Sign in'],
-    ['signed in, local storage', SIGNED_IN, 'local', /./],
     ['signed in, cloud storage', SIGNED_IN, 'cloud', 'Account menu'],
   ] as const)('%s', (_state, user, mode, name) => {
     H.user = user

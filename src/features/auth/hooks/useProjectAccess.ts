@@ -5,23 +5,23 @@
 'use client'
 
 import { useCallback } from 'react'
-import { useStorageMode } from '@/shared/hooks/useStorageMode'
+import { useAccountStatus } from '@/features/account/lib/session-store'
 import { useProjectStore } from '@/shared/state/project-store'
 import { resolveAccess, type ProjectAccess } from '@/shared/state/project-access'
 
 /**
  * The signed-in user's access to any project, as a function (Brief 39). It
- * re-renders its caller when the storage mode, the first-load state or any
+ * re-renders its caller when the session status (ACCT26), the first-load state or any
  * role changes — a role change made by the owner while this tab is open
  * included.
  */
 export function useProjectAccessOf(): (projectId: string) => ProjectAccess {
-  const { mode } = useStorageMode()
+  const status = useAccountStatus()
   const cloudDataLoaded = useProjectStore((s) => s.cloudDataLoaded)
   const projectRoles = useProjectStore((s) => s.projectRoles)
   return useCallback(
-    (projectId: string) => resolveAccess({ mode, cloudDataLoaded, entry: projectRoles[projectId] }),
-    [mode, cloudDataLoaded, projectRoles],
+    (projectId: string) => resolveAccess({ signedIn: status === 'signedIn', cloudDataLoaded, entry: projectRoles[projectId] }),
+    [status, cloudDataLoaded, projectRoles],
   )
 }
 

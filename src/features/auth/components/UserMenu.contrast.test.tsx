@@ -25,8 +25,8 @@ const H = vi.hoisted(() => ({
   user: null as { uid: string; email: string; displayName: string } | null,
   mode: 'local' as 'local' | 'cloud',
 }))
-vi.mock('@/shared/providers/AuthProvider', () => ({ useAuth: () => ({ user: H.user }) }))
-vi.mock('@/shared/hooks/useStorageMode', () => ({ useStorageMode: () => ({ mode: H.mode }) }))
+// ACCT26: the chip reads the settled session; a signed-in user is the account (no local-signed-in state).
+vi.mock('@/shared/providers/AuthProvider', () => ({ useAuth: () => ({ user: H.user, status: H.user && H.mode === 'cloud' ? 'signedIn' : 'signedOut' }) }))
 
 import { UserMenu } from './UserMenu'
 import { CONNECT_AI_AT_REST } from '@/features/connect-ai/components/ConnectAiLauncher'
@@ -55,7 +55,6 @@ const worst = (token: string) =>
 
 const STATES = [
   ['signed out', null, 'local'],
-  ['signed in, local storage', SIGNED_IN, 'local'],
   ['signed in, cloud storage', SIGNED_IN, 'cloud'],
 ] as const
 
@@ -93,7 +92,7 @@ describe('the chip’s contrast facts (stage 0’s, through the frame’s tokens
     expect(THEMES.map((t) => [contrast(frameToken('--sf-link', t), grounds(t).rest), contrast(frameToken('--sf-link', t), grounds(t).hover)])).toEqual([[5.25, 5.02], [6.73, 5.56]])
   })
 
-  it.each([['signed out', null], ['signed in, local storage', SIGNED_IN]] as const)('the lock (%s) strokes currentColor in the muted token: 3 : 1 at rest and on hover', (_s, user) => {
+  it.each([['signed out', null]] as const)('the lock (%s) strokes currentColor in the muted token: 3 : 1 at rest and on hover', (_s, user) => {
     const { chip, state, act } = renderChip(user, 'local')
     const svgs = chip.querySelectorAll('svg')
     expect(svgs).toHaveLength(1)
@@ -114,7 +113,7 @@ describe('the chip’s contrast facts (stage 0’s, through the frame’s tokens
   })
 
   it('the signed-in name keeps its own near-black / near-white, 4.5 : 1 on both grounds', () => {
-    renderChip(SIGNED_IN, 'local')
+    renderChip(SIGNED_IN, 'cloud')
     expect(screen.getByText('Ada').getAttribute('class')).toBe('font-medium text-gray-900 dark:text-gray-100')
     const pairs = [[tailwindColour('gray-900'), 'light'], [tailwindColour('gray-100'), 'dark']] as const
     for (const [fg, t] of pairs) for (const g of Object.values(grounds(t))) expect(contrast(fg, g), `${t} ${fg} on ${g}`).toBeGreaterThanOrEqual(4.5)

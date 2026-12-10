@@ -97,7 +97,7 @@ const FILE: ParsedImportData = {
 /** Mount with the cloud holding the shared original, then Replace it from the file. */
 async function replaceFromFile() {
   vi.mocked(loadProjects).mockResolvedValue(new Map([['orig', ORIGINAL]]))
-  renderHook(() => useCloudSync(user, 'cloud'))
+  renderHook(() => useCloudSync(user))
   await waitFor(() => expect(useProjectStore.getState().cloudDataLoaded).toBe(true))
   expect(useProjectStore.getState().projectRoles).toEqual({ orig: 'owner' })
   fs.setDoc.length = 0

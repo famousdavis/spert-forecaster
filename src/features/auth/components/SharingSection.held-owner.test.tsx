@@ -19,7 +19,7 @@ const H = vi.hoisted(() => ({
 }))
 
 vi.mock('@/shared/providers/AuthProvider', () => ({ useAuth: () => ({ user: H.user }) }))
-vi.mock('@/shared/hooks/useStorageMode', () => ({ useStorageMode: () => ({ mode: 'cloud' }) }))
+vi.mock('@/features/account/lib/session-store', async (orig) => ({ ...(await orig<object>()), useAccountStatus: () => 'signedIn' }))
 vi.mock('@/shared/firebase/config', () => ({ db: {} as unknown }))
 vi.mock('firebase/firestore', async () => {
   const actual = await vi.importActual<typeof import('firebase/firestore')>('firebase/firestore')

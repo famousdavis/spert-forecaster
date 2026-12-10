@@ -6,7 +6,6 @@
 
 import type { Ref } from 'react'
 import { useAuth } from '@/shared/providers/AuthProvider'
-import { useStorageMode } from '@/shared/hooks/useStorageMode'
 import { firstNameFromDisplayName } from '@/features/auth/lib/display-name'
 
 interface UserMenuProps {
@@ -61,15 +60,14 @@ function LockIcon({ className }: { className?: string }) {
  * `UserMenu.contrast.test.tsx` holds this.
  */
 export function UserMenu({ onRequestOpen, buttonRef }: UserMenuProps) {
-  const { user } = useAuth()
-  const { mode } = useStorageMode()
+  // ACCT26: the settled session, not a mode (the chip's three states, §4, are the next step's).
+  const { user, status } = useAuth()
 
-  const isCloudSignedIn = mode === 'cloud' && !!user
-  const isSignedInLocal = !!user && mode === 'local'
+  const isCloudSignedIn = status === 'signedIn' && !!user
   const firstName = firstNameFromDisplayName(user?.displayName, user?.email ?? '')
   const initial = firstName.charAt(0).toUpperCase() || '?'
 
-  if ((isCloudSignedIn || isSignedInLocal) && user) {
+  if (isCloudSignedIn && user) {
     return (
       <button
         type="button"
@@ -89,8 +87,7 @@ export function UserMenu({ onRequestOpen, buttonRef }: UserMenuProps) {
           <span className="font-medium text-gray-900 dark:text-gray-100">{firstName}</span>
         </span>
         <span className="sf-chip-act">
-          {/* Cloud: the link colour. Local: the lock says "local only", muted like the signed-out chip's. */}
-          {isCloudSignedIn ? <CloudIcon /> : <LockIcon className="text-(--sf-text-muted)" />}
+          <CloudIcon />
         </span>
       </button>
     )
