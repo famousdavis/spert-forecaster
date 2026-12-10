@@ -97,7 +97,7 @@ export type ReceiverEvent =
   /** `fromOpener` is computed by the caller: `event.source === window.opener` is not pure. */
   | { type: 'message'; origin: string; fromOpener: boolean; data: unknown; now: number; ready: boolean }
   | { type: 'readiness'; ready: boolean; now: number }
-  | { type: 'tick'; now: number }
+  | { type: 'tick'; now: number; ready: boolean }
   | { type: 'ingested'; didApply: boolean; origin: string }
 
 export type ReceiverEffect =
@@ -168,7 +168,9 @@ export function reduceReceiver(
           },
         }
       }
-      const ready = event.type === 'readiness' ? event.ready : true
+      // ACCT26 F4 (L2-04): a tick carries the readiness the hook read with it, so a held offer is never ingested while
+      // a session restores or the account's first load is outstanding. It used to count as ready (F-7).
+      const ready = event.ready
       // Not ready yet, or already ingesting: keep holding. Readiness is NOT monotonic — the
       // cloud-sync effect clears it on cleanup, which StrictMode's double-invoke also triggers
       // — so a lapse must requeue, never refuse.
