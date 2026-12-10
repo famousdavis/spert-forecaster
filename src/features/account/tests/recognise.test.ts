@@ -65,6 +65,17 @@ describe('rung (b): spert-migration-ids, then forgotten after the phase', () => 
   })
 })
 
+describe('rung (b) alone (the row\'s _originRef is not this dataset\'s: an upload from a dataset that had none)', () => {
+  it('equal → recognised; different → "May already be in your account"', async () => {
+    const rows = adopt('v0551-mid-upload-migration-ids')
+    for (const r of rows.values()) r._originRef = 'a-workspace-id'
+    expect(await view(rows)).toEqual([['Juniper Field Survey', true, false], ['Quarry Data Pipeline', true, false]])
+    for (const k of Object.keys(localStorage)) if (k.startsWith('spert_acct:upload:')) localStorage.removeItem(k)
+    for (const r of rows.values()) r.unitOfMeasure = 'changed in the account'
+    expect(await view(rows)).toEqual([['Harbor Lights Redesign', false, true], ['Juniper Field Survey', true, false], ['Quarry Data Pipeline', true, false]])
+  })
+})
+
 describe('rung (c): createdAt, _originRef and name (v0.54.8\'s re-id\'d copies)', () => {
   it('equal copies are recognised', async () => {
     expect(await view(adopt('v0548-failed-upload'))).toEqual([])
