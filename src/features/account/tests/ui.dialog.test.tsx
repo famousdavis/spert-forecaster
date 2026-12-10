@@ -14,6 +14,7 @@ const H = vi.hoisted(() => ({
   listener: null as null | ((u: unknown) => unknown),
   signOut: vi.fn(),
   popup: vi.fn(),
+  write: vi.fn(async () => {}),
 }))
 vi.mock('firebase/auth', () => ({
   onAuthStateChanged: (_a: unknown, cb: (u: unknown) => unknown) => {
@@ -29,7 +30,7 @@ vi.mock('@/shared/firebase/profileWrites', () => ({ writeUserProfile: vi.fn(asyn
 vi.mock('@/features/auth/lib/tos', async (orig) => ({
   ...(await orig<object>()),
   readTosAcceptance: async () => 'current',
-  writeToSAcceptanceOrThrow: async () => {},
+  writeToSAcceptanceOrThrow: () => H.write(),
 }))
 
 import { AuthProvider } from '@/shared/providers/AuthProvider'
@@ -102,6 +103,7 @@ beforeEach(() => {
   useProjectStore.setState({ projects: [], sprints: [], projectRoles: {}, cloudDataLoaded: false, _originRef: 'o-1' } as never)
   H.signOut.mockReset().mockImplementation(async () => { setTimeout(() => { void H.listener?.(null) }, 0) })
   H.popup.mockReset()
+  H.write.mockReset().mockResolvedValue(undefined)
   setGoHome(() => {})
   vi.spyOn(console, 'info').mockImplementation(() => {})
   vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -250,6 +252,18 @@ describe('the Account dialog, signed in (§5) and signing out (§8.1)', () => {
     expect([title().textContent, document.activeElement === title()]).toEqual(['Account', true])
     expect(dialog()!.textContent).toContain('Ada Lovelace')
     expect(dialog()!.textContent).toContain('ada@example.com')
+  })
+
+  it('§6.3 spert/setup-failed: the acceptance record could not be written; the person stays signed in and is told', async () => {
+    localStorage.setItem(ACCEPT, TOS_VERSION)
+    await signedOutPage()
+    H.write.mockRejectedValue(new Error('denied'))
+    H.popup.mockImplementation(async () => { await H.listener!(A); return A })
+    await open()
+    await act(async () => { fireEvent.click(button('Sign in with Google')) })
+    await settle()
+    expect([title().textContent, within(dialog()!).getByRole('alert').textContent])
+      .toEqual(['Account', "Signed in, but your agreement to the Terms couldn't be recorded. SPERT® Forecaster will try again next time."])
   })
 
   it('the identity card, the saved line, no candidates line when the phase reports none, Sign out and its hint', async () => {
