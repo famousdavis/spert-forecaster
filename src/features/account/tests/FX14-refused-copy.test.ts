@@ -3,8 +3,12 @@
 // See LICENSE file in the project root for full license text.
 
 // FX14 (design D, Orch-ACCT-3; C-12 case 2): when storage refuses the copy of an account's store, the store is moved
-// into its account's records one project at a time, so the page never waits signed out with no end. Over a quota model
-// (`quotaStorage.ts`: a write is refused by the total it would reach, never by its key). Synthetic data only.
+// into its account's records one project at a time, so a step needs room for about one project, not for the whole store.
+// Residual (as `chunkedMove.ts` states it): the first write needs room for the store's other fields and the settings as
+// well as its project, and each moved project grows storage by its escaping once it has left the store; too little room
+// for a step stops the move where it is, and the store stays held, the page waiting signed out (v0.55.1's own full
+// state). Over a quota model (`quotaStorage.ts`: a write is refused by the total it would reach, never by its key).
+// Synthetic data only.
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
 
 vi.mock('firebase/firestore', async () => (await import('./acctFake')).firestoreMock())
@@ -13,7 +17,8 @@ vi.mock('@/shared/firebase/config', async () => (await import('./acctFake')).con
 import { serverRows } from './acctFake'
 import { QuotaStorage } from './quotaStorage'
 import { decideLegacyStore } from '../lib/decide'
-import { identifyLegacy, readLegacyItem } from '../lib/legacy'
+import { heldAttribution, identifyLegacy, readLegacyItem } from '../lib/legacy'
+import { moveInChunks } from '../lib/chunkedMove'
 import { browserProjectsUnread, projectStorage, resetPersistTargetForTests, setPersistTarget } from '../lib/persistTarget'
 
 const X = 'uid-X'
@@ -106,6 +111,24 @@ describe('the normal path is untouched: with room, one copy and one rewrite', ()
     projectStorage.getItem('spert-data')
     expect(records().map((r) => [r.origin, r.raw === store(X), r.live])).toEqual([['later', true, false]])
     expect(dataWrites()).toBe(1)
+  })
+})
+
+describe('F4 (M-05): the normal path with an unlabelled store', () => {
+  it('decided for X with room: held; the record holds every project, sprint and setting; spert-data empty; spert-settings per-device only', () => {
+    awaiting('')
+    expect(decideLegacyStore({ uid: X }, 1000)).toBe('held')
+    expect(recordKeys()).toEqual([`spert_acct:legacy:${X}:1000`])
+    const [rec] = records()
+    const held = (JSON.parse(rec!.raw) as { state: ReturnType<typeof state> }).state
+    expect([rec!.origin, rec!.live, rec!.settingsRaw === SETTINGS]).toEqual(['boot', true, true])
+    expect([held.projects, held.sprints, held._originRef, held._changeLog]).toEqual([PROJECTS, SPRINTS, 'o-1', state('')._changeLog])
+    expectRows()
+    expect(readLegacyItem(X, 'p1')?.pref).toEqual({ color: 'teal' })
+    expect(readLegacyItem(X, 'p3')?.pref).toEqual({ archived: true })
+    expect(heldAttribution(X)).toEqual({ exportName: 'Ana', exportId: '' })
+    expect(dataState()).toEqual({ projects: [], sprints: [], _originRef: 'o-1', _changeLog: [], cloudAccountId: '' })
+    expect([mem.getItem('spert_acct:legacyDecide'), JSON.parse(mem.getItem('spert-settings')!).state]).toEqual([null, { suppressLocalStorageWarning: true }])
   })
 })
 
@@ -290,5 +313,53 @@ describe('a store that lies (accepts a write and keeps nothing): the read-back s
     }
     expect(decideLegacyStore({ uid: X }, 1000)).toBe('retry')
     nothingInNeither(mem.m)
+  })
+})
+
+describe('F3 (M-04): mutants M05, M07 and M20 each go red', () => {
+  const rec = (at: number, projects: P[], settingsRaw: string | undefined, live: boolean, origin = 'boot') => JSON.stringify({
+    origin, at, raw: JSON.stringify({ state: { ...state(X, projects) }, version: 0 }), ...(settingsRaw === undefined ? {} : { settingsRaw }), live,
+  })
+  const withPrefs = (prefs: Record<string, unknown>) => JSON.stringify({ state: { projectPrefs: prefs }, version: 0 })
+
+  it('M05: a project already held under older settings is moved again, so its tile colour and archive are the newer ones', () => {
+    const p1 = [PROJECTS[0]!]
+    mem.load({ [`spert_acct:legacy:${X}:500`]: rec(500, p1, withPrefs({ p1: { color: 'purple' } }), true), 'spert-data': store(X, p1) })
+    expect(moveInChunks(X, 'boot', 1000, true, withPrefs({ p1: { color: 'teal', archived: true } }))).toBe(true)
+    expect(readLegacyItem(X, 'p1')?.project).toEqual(PROJECTS[0])
+    expect(readLegacyItem(X, 'p1')?.pref).toEqual({ color: 'teal', archived: true })
+  })
+
+  it('M07: a move at a later reload (live false) never continues the stopped move\'s live record, so Export Attribution still fills', () => {
+    awaiting(X)
+    mem.limit = justUnderCopy(SETTINGS, true)
+    expect(decideLegacyStore({ uid: X }, 1000)).toBe('held')
+    // A stop after the first project reached the live record, the store still labelled and holding the rest.
+    const stopped = mem.snaps.find((snap) => {
+      const keys = [...snap.keys()].filter((k) => k.startsWith(`spert_acct:legacy:${X}:`))
+      const left = (JSON.parse(snap.get('spert-data')!) as { state: { projects: P[]; cloudAccountId: string } }).state
+      return keys.length === 1 && left.cloudAccountId === X && left.projects.length === PROJECTS.length - 1
+    })!
+    expect(stopped).toBeDefined()
+    mem.load(stopped)
+    // Storage is still too full for the copy of what is left, so the reload moves it one project at a time too.
+    mem.limit = justUnderCopy(SETTINGS, false)
+    resetPersistTargetForTests()
+    const writes = mem.writes.length
+    expect(decideLegacyStore(null, 2000)).toBe('held') // the reload's first report is null: live false
+    expect(mem.writes.slice(writes).filter((k) => k === 'spert-data').length).toBeGreaterThan(1) // the chunked path
+    expectRows()
+    expect(records().map((r) => r.live).sort()).toEqual([false, true])
+    expect(heldAttribution(X)).toEqual({ exportName: 'Ana', exportId: '' })
+  })
+
+  it('M20: records of one millisecond are ordered by their key\'s index, whatever order storage lists them in', () => {
+    const edited = { ...PROJECTS[0]!, name: 'Edited later', updatedAt: '2026-03-01T00:00:00.000Z' }
+    const first: [string, string] = [`spert_acct:legacy:${X}:1000`, rec(1000, [PROJECTS[0]!], undefined, false, 'later')]
+    const second: [string, string] = [`spert_acct:legacy:${X}:1000:1`, rec(1000, [edited], undefined, false, 'later')]
+    for (const order of [[first, second], [second, first]]) {
+      mem.load(new Map(order))
+      expect(readLegacyItem(X, 'p1')?.project).toEqual(edited)
+    }
   })
 })

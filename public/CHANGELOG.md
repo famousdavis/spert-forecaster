@@ -16,13 +16,13 @@ Signing in now means your account. When you're signed out, SPERT® Forecaster sh
 - **Sign-in errors are in plain words,** and both Google and Microsoft now ask which account to use.
 - **If the Terms of Service check can't reach the server,** you stay signed in and it's checked again next time, instead of being signed out.
 - **Export Attribution follows your account while you're signed in.** If it's empty in your account, it is filled from what you typed while using cloud storage in an earlier version, if you were still signed in when this release first loaded. It never replaces a value your account already has.
-- **Your settings follow your account while you're signed in.** When you move projects into your account, any setting your account doesn't have yet is taken from this browser's; settings your account already has are kept. Check your settings after you sign in.
+- **Your settings follow your account while you're signed in.** When you move projects into your account, any setting your account doesn't have yet, except Export Attribution, is taken from this browser's; settings your account already has are kept. Check your settings after you sign in.
 - **Your project order follows your account** while you're signed in.
 - The About page now says that projects you saved in this browser while signed in are kept for your account and appear only when you sign in.
 - If a SPERT® Forecaster tab has been open since before this release, reload it.
 
 ### Internal
-- The suite's account module (`spert-account.ts`, version 2) and the frame stylesheet v5, vendored with md5 pins. The storage-mode setting and its upload are replaced by sessions: `src/features/account/` holds the boot phase, the persist router for the project and settings stores, the session core, the Account and Terms dialogs, the move with its records, and the account's settings read. A Story Map hand-off that arrives while a sign-in is being checked now waits for it. Tests: 3,930 in 248 files, plus 8 in 3 files that run only against the Firestore emulator; up from 3,655 in 211.
+- The suite's account module (`spert-account.ts`, version 2) and the frame stylesheet v5, vendored with md5 pins. The storage-mode setting and its upload are replaced by sessions: `src/features/account/` holds the boot phase, the persist router for the project and settings stores, the session core, the Account and Terms dialogs, the move with its records, and the account's settings read. A Story Map hand-off that arrives while a sign-in is being checked now waits for it. Tests: 3,934 in 248 files, plus 8 in 3 files that run only against the Firestore emulator; up from 3,655 in 211.
 
 ## v0.55.1 - 2026-12-05
 
