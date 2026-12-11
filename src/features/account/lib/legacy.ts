@@ -6,7 +6,7 @@ import type { Project, Sprint } from '@/shared/types'
 import type { ChangeLogEntry } from '@/shared/state/storage'
 import type { ProjectPref } from '@/shared/lib/project-prefs'
 import { normalizeUpdatedAt } from '@/shared/firebase/updated-at'
-import { legacyPrefix, lsJSON, lsKeys, lsRemove, lsSetJSON } from './keys'
+import { legacyPrefix, legacySeq, lsJSON, lsKeys, lsRemove, lsSetJSON } from './keys'
 import type { LegacyRecord } from './persistTarget'
 import { parseStoreState, prefOf, type BrowserData } from './browserStore'
 import { docContent, projectContent, projectFingerprint } from './fingerprint'
@@ -17,9 +17,10 @@ import { isOnPage } from './onResultScreen'
 
 /**
  * Identifying an account's legacy records against that account (ACCT26 BUILD-SPEC §5; D24 W-Q1, F3, L2-05). A legacy
- * record (`spert_acct:legacy:{uid}:{at}`) is a cloud-mode store of THIS uid moved aside (by the decision, `origin:
- * 'boot'`, or by the router, `'later'`). It is read only for its own uid, never shown signed out, and never becomes
- * the browser's own (I3, F1).
+ * record (`spert_acct:legacy:{uid}:{at}`, or `…:{at}:{i}` when storage refused the copy and the store was moved one
+ * project at a time, FX14) is a cloud-mode store of THIS uid moved aside (by the decision, `origin: 'boot'`, or by the
+ * router, `'later'`). It is read only for its own uid, never shown signed out, and never becomes the browser's own (I3,
+ * F1).
  *
  * Over every record of the uid, ONE ROW PER PROJECT ID, the latest record's `at` winning (L2-05); older copies of that
  * id share the winner's fate. Each goes through the recogniser (K4, FX7) against the latest raw rows the account can
@@ -81,7 +82,10 @@ function parseRecord(key: string): Parsed | null {
   }
 }
 
-/** This uid's readable records, oldest first; the unreadable ones are counted and left alone (P6, I1). */
+/**
+ * This uid's readable records, oldest first; the unreadable ones are counted and left alone (P6, I1). Records of one
+ * millisecond (a move made one project at a time, FX14) are ordered by their key's index, as they were written.
+ */
 export function readLegacyRecords(uid: string): { records: Parsed[]; unreadable: number } {
   const records: Parsed[] = []
   let unreadable = 0
@@ -90,7 +94,7 @@ export function readLegacyRecords(uid: string): { records: Parsed[]; unreadable:
     if (p) records.push(p)
     else unreadable++
   }
-  records.sort((a, b) => a.rec.at - b.rec.at)
+  records.sort((a, b) => a.rec.at - b.rec.at || legacySeq(uid, a.key) - legacySeq(uid, b.key))
   return { records, unreadable }
 }
 

@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from 'react'
 import type { PersistStorage, StorageValue } from 'zustand/middleware'
 import { runBootPhase } from './boot'
+import { moveInChunks } from './chunkedMove'
 import { awaitsLegacyDecision, hasHint, legacyKey, legacyPrefix, lsGet, lsKeys, lsJSON, lsSet, lsSetJSON } from './keys'
 
 /**
@@ -23,8 +24,8 @@ import { awaitsLegacyDecision, hasHint, legacyKey, legacyPrefix, lsGet, lsKeys, 
  * Two guards in the browser route (contract §3.3, D24; Rev-ACCT-FC-C-03, F2):
  * - a `spert-data` awaiting auth's first report (`legacyDecide`) is never shown and never written;
  * - a `spert-data` holding a `cloudAccountId` (only a v0.55.1 tab still open writes one now) is an account's view: it
- *   is moved aside, for that account only, and never shown signed out. If the move fails, it is neither shown nor
- *   written over.
+ *   is moved aside, for that account only, and never shown signed out. If storage refuses the copy, it is moved one
+ *   project at a time instead (FX14, `chunkedMove.ts`); if even that stops, it is neither shown nor written over.
  *
  * And one for both stores, whatever the target: an in-memory reset is never written to the browser's records
  * (`resetWithoutPersisting`, FX1). While the project store's memory is not this browser's records (a reset, or a
@@ -176,18 +177,24 @@ export interface LegacyRecord {
   at: number
   raw: string
   settingsRaw?: string
+  /**
+   * Auth's report at the decision named the store's owner (`report.uid === owner`): FX18's groundwork. The router
+   * decides at no report, so its records (`'later'`) carry false. Absent on a record written before it was recorded.
+   */
+  live?: boolean
 }
 
 /**
  * Moves a `spert-data` string aside for `uid` (`origin: 'later'`), unless a record of that uid already holds the same
- * bytes. Returns false when storage refused the record: the caller then leaves `spert-data` as it is.
+ * bytes. Returns false when storage refused the record: the caller then moves it one project at a time
+ * (`moveInChunks`), and if that stops too, leaves `spert-data` as it is.
  */
-export function moveAsideForAccount(uid: string, raw: string, origin: LegacyRecord['origin'], now = Date.now(), settingsRaw?: string): boolean {
+export function moveAsideForAccount(uid: string, raw: string, origin: LegacyRecord['origin'], now = Date.now(), settingsRaw?: string, live = false): boolean {
   for (const k of lsKeys(legacyPrefix(uid))) {
     const r = lsJSON<LegacyRecord>(k)
     if (r && r.raw === raw && r.settingsRaw === settingsRaw) return true
   }
-  const rec: LegacyRecord = { origin, at: now, raw, ...(settingsRaw === undefined ? {} : { settingsRaw }) }
+  const rec: LegacyRecord = { origin, at: now, raw, ...(settingsRaw === undefined ? {} : { settingsRaw }), live }
   const key = legacyKey(uid, now)
   if (!lsSetJSON(key, rec)) return false
   return lsGet(key) === JSON.stringify(rec)
@@ -204,7 +211,8 @@ function browserStoreUsable(now: number): boolean {
   const env = parseEnvelope(raw)
   const uid = cloudAccountIdOf(env)
   if (raw === null || uid === '') return true
-  if (!moveAsideForAccount(uid, raw, 'later', now)) return false
+  // FX14: a refused copy is moved one project at a time; only if that stops too does the store stay held.
+  if (!moveAsideForAccount(uid, raw, 'later', now) && !moveInChunks(uid, 'later', now, false)) return false
   return lsSetJSON(PROJECT_STORE_KEY, emptyBrowserStore(originOf(env)))
 }
 

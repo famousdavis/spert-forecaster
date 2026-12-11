@@ -3,6 +3,7 @@
 // See LICENSE file in the project root for full license text.
 
 import { LEGACY_DECIDE_KEY, LEGACY_MODE_KEY, awaitsLegacyDecision, lsGet, lsRemove, lsSet, lsSetJSON } from './keys'
+import { labelStoreFor, moveInChunks } from './chunkedMove'
 import {
   PER_DEVICE_SETTINGS,
   PROJECT_STORE_KEY,
@@ -28,8 +29,13 @@ import {
  *
  * Held means: moved aside for that account (`origin: 'boot'`), read back, then the browser store is rewritten empty
  * (keeping `_originRef`) and the browser settings keep only their per-device fields. Whatever happens next (a Terms
- * sign-out, "Continue without signing in"), it waits for its account and never becomes the browser's (F1). If storage
- * refuses the record, nothing changes and the next report decides again: the store stays unshown and unwritten.
+ * sign-out, "Continue without signing in"), it waits for its account and never becomes the browser's (F1). The record
+ * carries `live`: auth's report at the decision named the owner (FX18's groundwork).
+ *
+ * If storage refuses the copy (FX14, design D): an unlabelled store is first labelled for its owner, so a reload whose
+ * first report is null still holds it for that account; then it is moved into the account's records one project at a
+ * time (`chunkedMove.ts`), and decided as after a copy. If storage refuses even that (no room for the label, or for one
+ * project), what has moved stays moved, the rest stays unshown and unwritten, and the next report decides again.
  *
  * The mode key is written `local` only after the decision (F2, L2-03), for a rollback to v0.55.1 (Rev-ACCT-FC-L-08).
  */
@@ -60,10 +66,16 @@ function finish(result: Decision): Decision {
   return result
 }
 
+/** FX14: the copy was refused. Label an unlabelled store for its owner, then move it one project at a time. */
+function moveRefusedCopy(f: Found, uid: string, now: number, live: boolean): boolean {
+  if (f.dataRaw === null || (f.cloudAccountId === '' && !labelStoreFor(uid))) return false
+  return moveInChunks(uid, 'boot', now, live, f.settingsRaw ?? undefined)
+}
+
 /** The store is account `uid`'s view, held for that account; the browser's own starts empty. */
-function holdForItsAccount(f: Found, uid: string, now: number): Decision {
+function holdForItsAccount(f: Found, uid: string, now: number, live: boolean): Decision {
   const raw = f.dataRaw ?? JSON.stringify(emptyBrowserStore(f.originRef))
-  if (!moveAsideForAccount(uid, raw, 'boot', now, f.settingsRaw ?? undefined)) return 'retry'
+  if (!moveAsideForAccount(uid, raw, 'boot', now, f.settingsRaw ?? undefined, live) && !moveRefusedCopy(f, uid, now, live)) return 'retry'
   if (!lsSetJSON(PROJECT_STORE_KEY, emptyBrowserStore(f.originRef))) return 'retry'
   if (f.settings) {
     const perDevice: Record<string, unknown> = {}
@@ -84,5 +96,5 @@ export function decideLegacyStore(report: { uid: string } | null, now = Date.now
   }
   // FX3: a labelled store is its account's, whatever auth reports; only an unlabelled one waits for the report.
   const owner = found.cloudAccountId !== '' ? found.cloudAccountId : report?.uid ?? null
-  return owner === null ? finish('browser') : holdForItsAccount(found, owner, now)
+  return owner === null ? finish('browser') : holdForItsAccount(found, owner, now, report !== null && report.uid === owner)
 }
