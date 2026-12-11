@@ -282,6 +282,21 @@ describe('signing in from this browser (§6.2) and D22', () => {
     expect(useSettingsStore.getState().exportName).toBe('')
   })
 
+  it('§6.2 order: the target is already \'account\' when the in-memory reset runs (re-run of step1 M1; the reset guard alone hides the old order)', async () => {
+    localStorage.setItem('spert-data', envelope(['own']))
+    localStorage.setItem('spert_tos_accepted_version', TOS_VERSION)
+    await signedOutPage()
+    const targetAtReset: unknown[] = []
+    const unsubscribe = useProjectStore.subscribe((s, prev) => {
+      if (prev.projects.length > 0 && s.projects.length === 0) targetAtReset.push(getPersistTarget())
+    })
+    H.popup.mockImplementation(async () => { await H.listener!(B); return B })
+    await act(async () => { await ctx.current!.signIn('google') })
+    await settle()
+    unsubscribe()
+    expect([targetAtReset, ctx.current!.status]).toEqual([['account'], 'signedIn'])
+  })
+
   it('D22: a popup that closes forgets the stored acceptance and returns its code', async () => {
     localStorage.setItem('spert_tos_accepted_version', TOS_VERSION)
     await signedOutPage()
