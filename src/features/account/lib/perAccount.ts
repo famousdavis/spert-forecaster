@@ -4,7 +4,7 @@
 
 import { BOOT_KEY, OLD_MODE_KEY, lsGet, lsRemove, readOldMode } from './keys'
 import { withAccountLock } from './lock'
-import { isConfirmedRow, type AccountRows } from './accountRows'
+import { confirmedRowsOf, isConfirmedRow, type AccountRows } from './accountRows'
 import { identifyLegacy } from './legacy'
 import { docContent, projectContent } from './fingerprint'
 import { legacyItemsFrom, localItems, readItem, removeItem, unsentItems, type Item } from './items'
@@ -20,9 +20,10 @@ import {
  * §3.3), under the account's lock (K3), over the latest raw rows of the account (the settle's server read, then each
  * snapshot). The caller does not run it while that read has not succeeded (§9.4).
  *
- * 1. Recognise every browser project with no record for this uid (`recognise.ts`); a recognised one gets a `kept`
- *    record (its fingerprint now). A later listing writes none for an item this page is moving or showing on its
- *    result screen (`onResultScreen.ts`, FX2).
+ * 1. Recognise every browser project with no record for this uid (`recognise.ts`); one recognised on a server-confirmed
+ *    row gets a `kept` record (its fingerprint now; FX23: one equal only to a row with this client's pending write is
+ *    "may", and gets none). A later listing writes none for an item this page is moving or showing on its result
+ *    screen (`onResultScreen.ts`, FX2).
  * 2. At the phase only (K1: "at the result screen's Close, or when it is resolved at load"), resolve this uid's
  *    records: a `moved` record whose item is present removes the item ONLY on a fingerprint match (R1) and adds to the
  *    moved line; on a mismatch the record goes and the item is a candidate again; an item gone drops its `moved` or
@@ -68,12 +69,26 @@ export interface PhaseResult extends Listing {
   openOffer: 'd10' | null
 }
 
+/**
+ * FX23: what step 1 records rests on SERVER-CONFIRMED rows only (FX13's basis, `isConfirmedRow`). The recogniser runs
+ * over the confirmed rows first; an item it recognises only on a row carrying this client's unsent write is "May
+ * already be in your account" (listed, uncounted) and gets no record, so a listing with that row confirmed decides it,
+ * and if the write is lost, the item is still offered.
+ */
+function recogniseConfirmed(uid: string, item: Item, rows: AccountRows, confirmed: AccountRows, originRef: string): Recognition {
+  const sure = recognise(uid, item.project, item.sprints, confirmed, originRef)
+  if (sure?.kind === 'recognised') return sure
+  const seen = recognise(uid, item.project, item.sprints, rows, originRef)
+  return seen?.kind === 'recognised' ? { kind: 'may' } : seen
+}
+
 /** Step 1. */
 function recordRecognised(uid: string, items: Item[], rows: AccountRows, originRef: string, now: number, atPhase: boolean): Map<string, Recognition> {
   const found = new Map<string, Recognition>()
+  const confirmed = confirmedRowsOf(rows)
   for (const item of items) {
     if (getRecord(uid, item.src, item.id) !== null) continue
-    const r = recognise(uid, item.project, item.sprints, rows, originRef)
+    const r = recogniseConfirmed(uid, item, rows, confirmed, originRef)
     found.set(candidateKey(item.src, item.id), r)
     if (r?.kind === 'recognised' && (atPhase || !isOnPage(uid, item.src, item.id))) {
       putRecord(uid, item.src, item.id, { accountId: r.accountId, at: now, fp: item.fp, state: 'kept', name: item.name })

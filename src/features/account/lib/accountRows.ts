@@ -19,7 +19,8 @@
  * the same metadata), and a late subscriber is handed the latest rows as `load` whatever their source.
  *
  * Only a confirmed row may identify, and so remove, a held unsent change (`perAccount.ts` `identifyUnsent`) or a legacy
- * row (`legacy.ts` `identifyLegacy`); an unconfirmed one leaves it kept and offered. `confirmed` is positive: an id the
+ * row (`legacy.ts` `identifyLegacy`); an unconfirmed one leaves it kept and offered. Likewise only a confirmed row gives
+ * a browser project a `kept` record (`perAccount.ts` `recordRecognised`, FX23). `confirmed` is positive: an id the
  * reader did not vouch for (no metadata, or an older caller) is unconfirmed.
  */
 export interface AccountRows extends ReadonlyMap<string, Record<string, unknown>> {
@@ -40,6 +41,11 @@ export const emptyAccountRows = (): AccountRows => makeAccountRows(new Map(), ne
 /** FX13: the row of `id` was read from the server with no pending write of this client. */
 export function isConfirmedRow(rows: AccountRows, id: string): boolean {
   return rows.confirmed.has(id)
+}
+
+/** FX23: only the server-confirmed rows of `rows` (`isConfirmedRow`), all of them confirmed. */
+export function confirmedRowsOf(rows: AccountRows): AccountRows {
+  return makeAccountRows(new Map([...rows].filter(([id]) => isConfirmedRow(rows, id))), rows.confirmed)
 }
 
 let latest: RowsEvent | null = null
