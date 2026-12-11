@@ -151,7 +151,8 @@ describe('FX1 with the real firebase/auth: this browser\'s own records survive e
     expect(records()).toEqual(before)
     expect(seen.atNull).toEqual({ target: 'account', projects: 0, exportName: '' })
     showsBrowserOwn()
-    expect([R.store.size, R.fetches.every((u) => u.length > 0)]).toEqual([0, true]) // the SDK forgot the user; every request was stubbed
+    // The SDK forgot the user, and its one request (the restore's reload) went to the stub, which refused it.
+    expect([R.store.size, [...new Set(R.fetches.map((u) => u.split('?')[0]))]]).toEqual([0, ['https://identitytoolkit.googleapis.com/v1/accounts:lookup']])
   })
 
   it('the Terms sign-out at a restore (§8.2): the same', async () => {
