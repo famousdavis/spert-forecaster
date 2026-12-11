@@ -9,7 +9,8 @@ import { PROJECT_STORE_KEY, type LegacyRecord } from './persistTarget'
  * When storage refuses the copy of an account's `spert-data` (FX14, design D, Orch-ACCT-3; C-12 case 2). The copy
  * (`moveAsideForAccount`) needs free space for the whole store a second time; near the browser's quota it is refused on
  * every load, and a store held for its account would then keep the page waiting signed out with no end. This MOVES the
- * store into its account's legacy records instead, one project at a time, so each step needs free space for one project:
+ * store into its account's legacy records instead, one project at a time, so a step needs room for about one project
+ * (Room, below), not for the whole store:
  *
  * 1. Write the largest project left, with its sprints, into this move's record (a new record the first time, appended
  *    to it after), with the store's other fields (`_originRef`, `_changeLog`, …) and the settings the caller passes;
@@ -26,10 +27,12 @@ import { PROJECT_STORE_KEY, type LegacyRecord } from './persistTarget'
  *
  * A move that stopped part-way continues in its own record (the latest of this uid, of the same kind); any other move
  * starts a record under the key `{at}:{i}` (`freshLegacyKey`): the index makes two moves in one millisecond distinct,
- * and it never replaces a record. Room: the first write needs room for the store's other fields and the settings as well as its
- * project, and a record holds the store as a JSON string, so each moved project grows storage by its escaping (one
- * character per `"` and `\`) once it has left the store. Too little room for a step stops the move where it is,
- * logged, and the store stays held as before (v0.55.1's own full state).
+ * and it never replaces a record.
+ *
+ * Room: the first write needs room for the store's other fields and the settings as well as its project, and a record
+ * holds the store as a JSON string, so each moved project grows storage by its escaping (one character per `"` and
+ * `\`) once it has left the store. Too little room for a step stops the move where it is, logged, and the store stays
+ * held as before (v0.55.1's own full state).
  */
 
 type Obj = Record<string, unknown>
