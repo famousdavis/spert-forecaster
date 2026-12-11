@@ -6,12 +6,15 @@
 
 import { useCallback, useRef, type RefObject } from 'react'
 import type { User } from 'firebase/auth'
+import { auth } from '@/shared/firebase/config'
 import { decideLegacyStore } from '../lib/decide'
 import { awaitsLegacyDecision } from '../lib/keys'
 
+type Report = { uid: string } | null
+
 /**
  * D24 W-Q0 (F1, F2): AUTH'S FIRST REPORT in this page decides a cloud-mode store left from before the release. The
- * provider calls the returned function with every report, before handling it.
+ * provider calls `runDecision` with every report, before handling it.
  *
  * - A user reported → the store is held for its account (`decideLegacyStore({uid})`): the one its `cloudAccountId`
  *   names (FX3), else the reported one. If storage refused the record, and the move one project at a time too
@@ -22,28 +25,54 @@ import { awaitsLegacyDecision } from '../lib/keys'
  *   and this page has not signed out itself (a null report after "Continue without signing in" or any of this page's
  *   sign-outs is the page's own echo, not auth's answer; the store then waits for a later report, unshown: FX5). A
  *   store whose `cloudAccountId` names an account is held for that account at any report it is decided at (FX3).
+ * - Every decision records `live` from auth's FIRST report in this page (FX18), also when a later report decides.
+ *
+ * `decideAtContinue` (FX15): "Continue without signing in" before any report waits for auth's own answer
+ * (`authStateReady`, the state a reload would start from) BEFORE the page signs out, and decides from
+ * `auth.currentUser` as a report would: X → held for X; none → the null decision. If auth cannot answer (it rejects),
+ * nothing is decided: the store waits, as FX5 left it, logged.
  */
 export function useLegacyDecision({ reasonRef, continuedWithoutRef }: {
   reasonRef: RefObject<string | null>
   continuedWithoutRef: RefObject<boolean>
-}): (u: User | null) => void {
+}): { runDecision: (u: User | null) => void; decideAtContinue: () => Promise<void> } {
   const userReportedRef = useRef(false)
   const retryForRef = useRef<string | null>(null)
-  return useCallback((u: User | null) => {
+  /** Auth's first report in this page (`undefined` until there is one). */
+  const firstRef = useRef<Report | undefined>(undefined)
+
+  const decide = useCallback((u: User | null, authsAnswer: boolean): void => {
+    if (firstRef.current === undefined) firstRef.current = u ? { uid: u.uid } : null
+    const first = firstRef.current
     if (u) userReportedRef.current = true
     if (!awaitsLegacyDecision()) {
       retryForRef.current = null
       return
     }
     if (retryForRef.current !== null) {
-      if (decideLegacyStore({ uid: retryForRef.current }) !== 'retry') retryForRef.current = null
+      if (decideLegacyStore({ uid: retryForRef.current }, Date.now(), first) !== 'retry') retryForRef.current = null
       return
     }
     if (u) {
-      if (decideLegacyStore({ uid: u.uid }) === 'retry') retryForRef.current = u.uid
+      if (decideLegacyStore({ uid: u.uid }, Date.now(), first) === 'retry') retryForRef.current = u.uid
       return
     }
-    if (userReportedRef.current || reasonRef.current !== null || continuedWithoutRef.current) return
-    decideLegacyStore(null)
+    if (!authsAnswer && (userReportedRef.current || reasonRef.current !== null || continuedWithoutRef.current)) return
+    decideLegacyStore(null, Date.now(), first)
   }, [reasonRef, continuedWithoutRef])
+
+  const runDecision = useCallback((u: User | null) => decide(u, false), [decide])
+
+  const decideAtContinue = useCallback(async (): Promise<void> => {
+    if (!auth || !awaitsLegacyDecision()) return
+    try {
+      await auth.authStateReady()
+    } catch (e) {
+      console.warn('[spert-account] auth could not say who is signed in; this browser\'s store waits for its decision:', (e as { code?: string })?.code ?? 'unknown')
+      return
+    }
+    decide(auth.currentUser, true)
+  }, [decide])
+
+  return { runDecision, decideAtContinue }
 }

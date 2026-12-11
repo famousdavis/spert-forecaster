@@ -30,11 +30,13 @@ export interface UnsentQuestionState { canKeep: boolean; lost: boolean }
  * shared steps run, `ownSignOutRef` is set and the provider ignores that null: THIS caller settles signed out, after
  * its shared steps have returned.
  */
-export function useSignOutByChoice({ lastUserRef, reasonRef, ownSignOutRef, continuedWithoutRef, settleSignedOut, setUnsent, setSigningOut, setAnnouncement }: {
+export function useSignOutByChoice({ lastUserRef, reasonRef, ownSignOutRef, continuedWithoutRef, decideAtContinue, settleSignedOut, setUnsent, setSigningOut, setAnnouncement }: {
   lastUserRef: RefObject<User | null>
   reasonRef: RefObject<'choice' | 'terms' | 'elsewhere' | null>
   ownSignOutRef: RefObject<boolean>
   continuedWithoutRef: RefObject<boolean>
+  /** FX15: decides a store awaiting auth's first report from auth's own answer, before this page signs out. */
+  decideAtContinue: () => Promise<void>
   settleSignedOut: () => Promise<void>
   setUnsent: Dispatch<SetStateAction<UnsentQuestionState | null>>
   setSigningOut: Dispatch<SetStateAction<boolean>>
@@ -89,10 +91,13 @@ export function useSignOutByChoice({ lastUserRef, reasonRef, ownSignOutRef, cont
   }, [completeSignOut, setUnsent])
 
   const continueWithoutSigningIn = useCallback(async (): Promise<void> => {
-    // §9.1: a sign-out by choice that keeps the invite token.
+    // §9.1: a sign-out by choice that keeps the invite token. FX15: a store awaiting auth's first report is decided
+    // first, from auth's own answer (the SDK's sign-out queues behind the same initialisation, so this adds no wait).
     continuedWithoutRef.current = true
+    setSigningOut(true)
+    await decideAtContinue()
     await completeSignOut(false, true)
-  }, [completeSignOut, continuedWithoutRef])
+  }, [completeSignOut, continuedWithoutRef, decideAtContinue, setSigningOut])
 
 
   return { signOutByChoice, resolveUnsent, continueWithoutSigningIn }

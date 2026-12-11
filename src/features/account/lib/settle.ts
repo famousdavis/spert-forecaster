@@ -19,8 +19,9 @@ import { latestAccountRows } from './accountRows'
 
 /**
  * W-Q2 (C2-09): an EMPTY account Export Attribution is filled, each field alone, from this person's own old
- * cloud-mode store (`origin: 'boot'` legacy records' `settingsRaw`), after a fresh server read; never replaced. Then the
- * records keep only their held rows' colours and archives. A read or write that cannot finish (offline, the session
+ * cloud-mode store (`origin: 'boot'` legacy records' `settingsRaw`, only those with `live: true`: this account's
+ * session was live at the decision, FX18), after a fresh server read; never replaced. Then the records keep only their
+ * held rows' colours and archives: an attribution that filled nothing is removed there. A read or write that cannot finish (offline, the session
  * ended) consumes nothing: the next settle tries again.
  */
 export async function fillHeldAttribution(uid: string): Promise<'done' | 'retry'> {

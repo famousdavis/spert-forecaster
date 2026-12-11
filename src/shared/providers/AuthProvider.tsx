@@ -118,7 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const c16DoneRef = useRef(false)
 
   const { settleSignedOut, onNullEventBase } = useSignedOutSettle({ lastUserRef, reasonRef, continuedWithoutRef, setUser, setRestoreTimedOut })
-  const runDecision = useLegacyDecision({ reasonRef, continuedWithoutRef })
+  const { runDecision, decideAtContinue } = useLegacyDecision({ reasonRef, continuedWithoutRef })
 
   const closeQuestion = useCallback(() => {
     setUnsent(null)
@@ -296,7 +296,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const { signOutByChoice, resolveUnsent, continueWithoutSigningIn } = useSignOutByChoice({
-    lastUserRef, reasonRef, ownSignOutRef, continuedWithoutRef, settleSignedOut, setUnsent, setSigningOut, setAnnouncement,
+    lastUserRef, reasonRef, ownSignOutRef, continuedWithoutRef, decideAtContinue, settleSignedOut, setUnsent, setSigningOut, setAnnouncement,
   })
 
   return (

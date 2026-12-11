@@ -7,6 +7,8 @@
 // editable list whose writes the router would drop: the project tabs show the waiting body, the toolbar's New Project
 // and Import stay disabled, and imports are refused. When auth then reports the session the person ended, the store is
 // decided (held for that account), read again, and the page shows this browser's own list, which takes writes.
+// Since FX15 the click waits for auth's own answer and decides from it (FX15-continue-decides.test.tsx); the store stays
+// awaiting after the click only when auth cannot answer (`authStateReady` rejects), the state this file holds.
 // The real AuthProvider, AppShell, stores, router and decision; Firebase Auth and Firestore faked. Synthetic data only.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { act, cleanup, screen } from '@testing-library/react'
@@ -20,7 +22,10 @@ vi.mock('firebase/auth', () => ({
   signOut: () => H.signOut(),
 }))
 vi.mock('firebase/firestore', async () => (await import('./acctFake')).firestoreMock())
-vi.mock('@/shared/firebase/config', async () => ({ ...(await import('./acctFake')).configMock(), auth: {} }))
+vi.mock('@/shared/firebase/config', async () => ({
+  ...(await import('./acctFake')).configMock(),
+  auth: { currentUser: null, authStateReady: () => Promise.reject(Object.assign(new Error('test'), { code: 'auth/test-no-answer' })) },
+}))
 vi.mock('@/shared/firebase/auth', () => ({ signInWithGoogle: vi.fn(), signInWithMicrosoft: vi.fn() }))
 vi.mock('@/shared/firebase/claimPendingInvitations', () => ({ claimPendingInvitationsAndNotify: vi.fn() }))
 vi.mock('@/shared/firebase/profileWrites', () => ({ writeUserProfile: vi.fn(async () => {}) }))

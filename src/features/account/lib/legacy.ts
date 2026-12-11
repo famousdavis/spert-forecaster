@@ -216,12 +216,17 @@ export function identifyLegacy(uid: string, rows: AccountRows, atPhase = false):
   return { kept, unreadable: unreadable + records.reduce((n, p) => n + p.data.unreadable, 0) }
 }
 
-/** W-Q2: Export Attribution held in this uid's `origin: 'boot'` records whose settings are not yet consumed. */
+/**
+ * W-Q2: Export Attribution held in this uid's `origin: 'boot'` records whose settings are not yet consumed, and only
+ * those the decision made with this uid's session live (`live: true`: auth's first report in that page named it,
+ * FX18). A record without it (decided at no report or another uid's, or written before `live` was recorded) fills
+ * nothing; its attribution is removed with the rest of its settings by `consumeLegacySettings`.
+ */
 export function heldAttribution(uid: string): { exportName: string; exportId: string } {
   let exportName = ''
   let exportId = ''
   for (const p of readLegacyRecords(uid).records) {
-    if (p.rec.origin !== 'boot' || p.rec.prefsOnly) continue
+    if (p.rec.origin !== 'boot' || p.rec.live !== true || p.rec.prefsOnly) continue
     const st = settingsOf(p)
     if (typeof st?.exportName === 'string' && st.exportName !== '') exportName = st.exportName
     if (typeof st?.exportId === 'string' && st.exportId !== '') exportId = st.exportId

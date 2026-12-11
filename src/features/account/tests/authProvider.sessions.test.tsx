@@ -25,7 +25,11 @@ vi.mock('firebase/auth', () => ({
   },
   signOut: () => H.signOut(),
 }))
-vi.mock('@/shared/firebase/config', () => ({ auth: {}, db: null, isFirebaseAvailable: true, replaceFirestore: () => H.replace() }))
+// `authStateReady` rejects: "Continue without signing in" then decides nothing (FX15's no-answer case).
+vi.mock('@/shared/firebase/config', () => ({
+  auth: { currentUser: null, authStateReady: () => Promise.reject(Object.assign(new Error('test'), { code: 'auth/test-no-answer' })) },
+  db: null, isFirebaseAvailable: true, replaceFirestore: () => H.replace(),
+}))
 vi.mock('@/shared/firebase/auth', () => ({ signInWithGoogle: () => H.popup('google'), signInWithMicrosoft: () => H.popup('microsoft') }))
 vi.mock('@/shared/firebase/claimPendingInvitations', () => ({ claimPendingInvitationsAndNotify: vi.fn() }))
 vi.mock('@/shared/firebase/profileWrites', () => ({ writeUserProfile: vi.fn(async () => {}) }))
@@ -181,7 +185,7 @@ describe('D24 W-Q0 with F1: auth\'s first report decides a v0.55.1 cloud-mode st
     expect([ctx.current!.status, ctx.current!.notice?.kind, H.signOut.mock.calls.length, H.replace.mock.calls.length]).toEqual(['signedOut', 'terms', 1, 1])
   })
 
-  it('F1: "Continue without signing in" before any report leaves the store undecided, unshown and unwritten', async () => {
+  it('F1: "Continue without signing in" before any report, auth unable to answer, leaves the store undecided, unshown and unwritten', async () => {
     cloudStore()
     const before = localStorage.getItem('spert-data')
     await restorePage()

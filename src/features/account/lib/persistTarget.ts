@@ -178,8 +178,9 @@ export interface LegacyRecord {
   raw: string
   settingsRaw?: string
   /**
-   * Auth's report at the decision named the store's owner (`report.uid === owner`): FX18's groundwork. The router
-   * decides at no report, so its records (`'later'`) carry false. Absent on a record written before it was recorded.
+   * Auth's first report in the deciding page named the store's owner (`first.uid === owner`, FX18): W-Q2 fills Export
+   * Attribution only from a `'boot'` record with `live: true`. The router decides at no report, so its records
+   * (`'later'`) carry false. Absent only on a record written by a build of this release before it was recorded.
    */
   live?: boolean
 }

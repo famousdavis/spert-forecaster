@@ -95,6 +95,7 @@ describe('F6: the order is written only by a ticked move', () => {
 const holdAttribution = () => localStorage.setItem(`spert_acct:legacy:${UID}:1`, JSON.stringify({
   origin: 'boot', at: 1, raw: JSON.stringify({ state: { projects: [], sprints: [], _originRef: 'o', _changeLog: [], cloudAccountId: '' }, version: 0 }),
   settingsRaw: JSON.stringify({ state: { exportName: 'Held Name', exportId: '', trialCount: 50000 }, version: 0 }),
+  live: true, // decided with this account's session live (FX18)
 }))
 
 describe('F6: nothing writes the order at a settle', () => {

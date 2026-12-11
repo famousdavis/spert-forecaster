@@ -30,7 +30,8 @@ import {
  * Held means: moved aside for that account (`origin: 'boot'`), read back, then the browser store is rewritten empty
  * (keeping `_originRef`) and the browser settings keep only their per-device fields. Whatever happens next (a Terms
  * sign-out, "Continue without signing in"), it waits for its account and never becomes the browser's (F1). The record
- * carries `live`: auth's report at the decision named the owner (FX18's groundwork).
+ * carries `live`: auth's FIRST report in this page named the owner (FX18). The caller passes that first report when it
+ * decides at a later one (a retry); W-Q2 fills Export Attribution only from a `live` record (`legacy.ts`).
  *
  * If storage refuses the copy (FX14, design D): an unlabelled store is first labelled for its owner, so a reload whose
  * first report is null still holds it for that account; then it is moved into the account's records one project at a
@@ -85,7 +86,7 @@ function holdForItsAccount(f: Found, uid: string, now: number, live: boolean): D
   return finish('held')
 }
 
-export function decideLegacyStore(report: { uid: string } | null, now = Date.now()): Decision {
+export function decideLegacyStore(report: { uid: string } | null, now = Date.now(), first: { uid: string } | null = report): Decision {
   if (!awaitsLegacyDecision()) return 'none'
   const dataRaw = lsGet(PROJECT_STORE_KEY)
   const data = parse(dataRaw)
@@ -96,5 +97,5 @@ export function decideLegacyStore(report: { uid: string } | null, now = Date.now
   }
   // FX3: a labelled store is its account's, whatever auth reports; only an unlabelled one waits for the report.
   const owner = found.cloudAccountId !== '' ? found.cloudAccountId : report?.uid ?? null
-  return owner === null ? finish('browser') : holdForItsAccount(found, owner, now, report !== null && report.uid === owner)
+  return owner === null ? finish('browser') : holdForItsAccount(found, owner, now, first !== null && first.uid === owner)
 }
