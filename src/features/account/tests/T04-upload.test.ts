@@ -185,6 +185,24 @@ describe('K4, K3, P7', () => {
     expect((await listing()).candidates).toEqual([])
   })
 
+  it('M25: a refused create drops its pending record; the project stays a candidate, for this account and any other', async () => {
+    const real = fake.setDoc
+    fake.setDoc = async (ref, data, opts) => {
+      if (ref.path.startsWith(`${PROJECTS}/`) && !fake.docs.has(ref.path)) throw Object.assign(new Error('refused'), { code: 'permission-denied' })
+      return real(ref, data, opts)
+    }
+    try {
+      const [r] = await moveItems(UID, [{ src: 'local', id: 'p-local' }])
+      expect(r).toMatchObject({ status: 'failed', reason: "the move didn't go through" })
+    } finally {
+      fake.setDoc = real
+    }
+    expect([created(), lsEntries('spert_acct:upload:')]).toEqual([[], []])
+    expect((await listing()).candidates.map((c) => [c.id, c.counted])).toEqual([['p-local', true]])
+    expect((await listCandidates('uid-bob', new Map())).candidates.map((c) => c.id)).toEqual(['p-local'])
+    expect(browserProjects().map((p) => p.id)).toEqual(['p-local'])
+  })
+
   it('a locked move waiting on the network ends with its session and releases the lock; the record stays pending', async () => {
     fake.state.hangReads = true
     const moving = moveItems(UID, [{ src: 'local', id: 'p-local' }])
