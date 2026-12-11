@@ -41,8 +41,9 @@ export function SignOutNotice() {
 
 /**
  * Notice 6 (§7.4, P3): signed out, after a move took projects out of this browser and kept no copy. It names no
- * project and no account. It re-reads `spert_acct:movedLine` whenever the status changes (the move writes it while
- * signed in; the line shows after the sign-out), and "Got it" removes it.
+ * project and no account. It re-reads `spert_acct:movedLine` whenever the status changes (written while signed in, by
+ * the result screen's Close, by the per-account phase or by a resumed move; the line shows after the sign-out), and
+ * "Got it" removes it.
  */
 export function MovedLineNotice() {
   const status = useAccountStatus()

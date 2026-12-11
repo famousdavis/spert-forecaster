@@ -25,8 +25,9 @@ import { projectPrefOf, type ProjectPref } from '@/shared/lib/project-prefs'
  * The account session's browser-side steps (ACCOUNT-CONTRACT §6.2, §8, §9.3; BUILD-SPEC §8), outside React so every
  * sign-out kind runs the same code in the same order. Nothing here changes this browser's own projects or settings (I4):
  * the in-memory reset runs before Firebase is told (§8 step 5: Firebase calls the auth listener with `null` before
- * `signOut` resolves, so nothing may touch a store after it), it is never written to the browser's records whatever the
- * target (`resetWithoutPersisting`), and only after it do the stores re-read this browser's own records.
+ * `signOut` resolves, so nothing of the session may change a store after it), it is never written to the browser's
+ * records whatever the target (`resetWithoutPersisting`), and only after it do the stores re-read this browser's own
+ * records (step 6, the caller's `showBrowserStore`).
  */
 
 // ── Holds (§8.1 K8, I3, D12) ──────────────────────────────────────────────────────────────────────────────────────
@@ -186,8 +187,9 @@ export interface SharedStepOptions {
  * a late acceptance write caches nothing, the touched set is forgotten); (1) sync stops, explicitly; (2) Connect AI ends,
  * the holds are written (from memory, so before the reset), the registry is forgotten and the Firestore instance
  * replaced — before steps 3–5; (3) the account's change log; (4) the hint and the acceptance; then the in-memory state
- * is reset; (5) `signOut`, the LAST step: Firebase calls the auth listener with `null` before its promise settles, so
- * nothing after it may touch a store. The caller then shows the browser's store (sign-outs) and goes to the Projects tab.
+ * is reset; (5) `signOut`, the LAST step that may change a store: Firebase calls the auth listener with `null` before
+ * its promise settles. The caller then only reads the browser's store back (sign-outs, step 6) and goes to the Projects
+ * tab.
  */
 export async function runSharedSteps(opts: SharedStepOptions): Promise<HoldOutcome> {
   endSession()

@@ -930,18 +930,16 @@ export const useProjectStore = create<ProjectState>()(
         }))
         // Same rationale, one store over: the run record holds a previous
         // user's raw trial arrays, and the view-state map holds their target
-        // dates and percentile selections. Called from all three of this
-        // action's call sites — sign-out and both cloud→local switches — and
-        // through clearProjectsOnAccountChange (Brief 39).
+        // dates and percentile selections. ACCT26: called only by the account
+        // session's in-memory reset (`resetInMemory`, sessionSteps.ts), at every
+        // sign-out, a change of person and becoming signed in.
         useForecastResultsStore.getState().clearAll()
       },
 
-      // Brief 39, V1: another account is about to load in this browser. The
-      // project store's part of the sign-out clear — what one user may not see,
-      // the next account may not either. The caller (useCloudSync, at the start
-      // of the new account's sync) also discards the previous account's
-      // simulations and clears Export Attribution, as a sign-out does; the
-      // storage mode stays as it is (the new account is mid-load).
+      // Brief 39, V1: the project store's part of the sign-out clear, for
+      // another account about to load. ACCT26: no app code calls it now (the
+      // account session's reset, `resetInMemory`, covers a change of person);
+      // only its test does.
       clearProjectsOnAccountChange: () => get().clearProjectsOnSignOut(),
 
       setForecastInput: (projectId, field, value) =>

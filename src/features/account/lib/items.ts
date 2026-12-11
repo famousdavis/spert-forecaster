@@ -13,7 +13,8 @@ import { getUnsent, listUnsent, removeUnsent, type HeldUnsent, type UploadSource
 /**
  * One upload candidate's item, whatever its source (ACCOUNT-CONTRACT §7.1): a project in this browser's store
  * (`local`), held unsent changes (`unsent`, D12), or a kept legacy row (`legacy`, D24 W-Q1). The move reads it, and
- * Close removes it, through here. Held items (`unsent`, `legacy`) are never shown signed out (I3).
+ * the result screen's Close, the per-account phase and a resumed move (D21) remove it, through here. Held items
+ * (`unsent`, `legacy`) are never shown signed out (I3).
  */
 export interface Item {
   src: UploadSource

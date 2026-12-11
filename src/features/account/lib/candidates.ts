@@ -15,8 +15,9 @@ import { create } from 'zustand'
  * - `review()`: opens the upload dialog;
  * - `dismiss()`: "Don't show again for these", for the counted ones the line names.
  *
- * ⚠️ ACCT26 step 3 leaves this EMPTY (`null`): the per-account phase that fills it is the next step. With null, the
- * dialog and the collection screen show no candidates line at all.
+ * The per-account phase fills it, and each later re-listing refreshes it (`useUploadOffer`'s `publish`). It is `null`
+ * while signed out, before the phase has run for this account, after a change of person, and when nothing is offered:
+ * with null, the dialog and the collection screen show no candidates line at all.
  */
 export interface CandidatesSummary {
   counted: number

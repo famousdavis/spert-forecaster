@@ -13,9 +13,10 @@ import { awaitsLegacyDecision } from '../lib/keys'
  * D24 W-Q0 (F1, F2): AUTH'S FIRST REPORT in this page decides a cloud-mode store left from before the release. The
  * provider calls the returned function with every report, before handling it.
  *
- * - A user reported → the store is held for that account (`decideLegacyStore({uid})`). If storage refused the record
- *   (`'retry'`), the uid is kept and every later report retries FOR THAT UID, whatever it reports: a held store never
- *   becomes the browser's (F1), even after a Terms sign-out or "Continue without signing in".
+ * - A user reported → the store is held for its account (`decideLegacyStore({uid})`): the one its `cloudAccountId`
+ *   names (FX3), else the reported one. If storage refused the record (`'retry'`), the uid is kept and every later
+ *   report retries FOR THAT UID, whatever it reports: a held store never becomes the browser's (F1), even after a Terms
+ *   sign-out or "Continue without signing in".
  * - No user reported → an unlabelled store is the browser's own, but only while no user has been reported in this page
  *   and this page has not signed out itself (a null report after "Continue without signing in" or any of this page's
  *   sign-outs is the page's own echo, not auth's answer; the store then waits for a later report, unshown: FX5). A

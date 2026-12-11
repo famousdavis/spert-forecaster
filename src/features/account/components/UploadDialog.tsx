@@ -58,8 +58,10 @@ function Row({ c, id, checked, disabled, onToggle }: { c: Candidate; id: string;
 /**
  * Moving this browser's projects into the account (ACCOUNT-CONTRACT §7.3, §7.4; D6, D9). Nothing is ticked at first.
  * Each ticked row becomes a NEW project in the account (`lib/upload.ts`); its browser copy leaves only at the result
- * screen's Close, and only if it still matches (R1), unless "Keep a copy in this browser" is ticked. It cannot be
- * closed while the move runs. Its state starts afresh at every opening and for every person (keyed).
+ * screen's Close, and only if it still matches (R1), unless "Keep a copy in this browser" is ticked. A listing raised
+ * meanwhile (the move's own snapshot) decides nothing for it (FX2); if the page is gone, or its session ends, before
+ * Close, the account's next per-account phase removes the copy on a match. It cannot be closed while the move runs.
+ * Its state starts afresh at every opening and for every person (keyed).
  */
 export function UploadOffer() {
   const { offer, candidates, closeOffer, relist, uid } = useUploadOffer()

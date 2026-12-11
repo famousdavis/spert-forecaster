@@ -867,7 +867,9 @@ export function useCloudSync(user: User | null) {
     // Flushing in that window dispatches Firestore writes against a stale
     // auth context — Firestore rejects them, but the user sees toast errors
     // on the way out. Gate on `auth.currentUser` so the post-sign-out window
-    // routes to cancel instead.
+    // routes to cancel instead. ACCT26: this page's own sign-outs stop the sync,
+    // and so remove this listener, at §8 step 1, before `signOut`; the window
+    // remains for a sign-out not started by this page (§8.3).
     function handleBeforeUnload() {
       if (auth?.currentUser) {
         flushPendingCreates()
@@ -909,12 +911,16 @@ export function useCloudSync(user: User | null) {
       unsubscribeSyncBus?.()
       window.removeEventListener('beforeunload', handleBeforeUnload)
       window.removeEventListener('pagehide', handleBeforeUnload)
-      // Teardown fires on sign-out (credentials revoked) and mode switch.
-      // Flushing would send writes against stale auth; cancel instead. The
-      // beforeunload handler above remains the only flush path. In-flight
-      // creates (saveProjectImmediate already dispatched) cannot be recalled;
-      // their .then user-guards (auth?.currentUser?.uid !== uid) suppress
-      // docMetaRef writes for the user-switch case.
+      // ACCT26: teardown runs at a session's end (the shared steps stop the
+      // sync at §8 step 1, after a sign-out by choice's flush and after the
+      // unsent changes to hold have been read) and when the settled user
+      // changes. Flushing here would send what the session has already
+      // flushed or held (D12); cancel instead. The flush paths are the
+      // sign-out's (addFlusher, above) and the beforeunload handler. In-flight
+      // creates (saveProjectImmediate already
+      // dispatched) cannot be recalled; their .then user-guards
+      // (auth?.currentUser?.uid !== uid) suppress docMetaRef writes for the
+      // user-switch case.
       for (const t of pendingCreateTimers.values()) clearTimeout(t)
       pendingCreateTimers.clear()
       cancelPendingSaves()
