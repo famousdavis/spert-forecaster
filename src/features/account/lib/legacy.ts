@@ -18,7 +18,7 @@ import { isOnPage } from './onResultScreen'
 /**
  * Identifying an account's legacy records against that account (ACCT26 BUILD-SPEC §5; D24 W-Q1, F3, L2-05). A legacy
  * record (`spert_acct:legacy:{uid}:{at}`, or `…:{at}:{i}` when storage refused the copy and the store was moved one
- * project at a time, FX14) is a cloud-mode store of THIS uid moved aside (by the decision, `origin: 'boot'`, or by the
+ * project at a time, FX14, or when `{at}` already held another record, FX21) is a cloud-mode store of THIS uid moved aside (by the decision, `origin: 'boot'`, or by the
  * router, `'later'`). It is read only for its own uid, never shown signed out, and never becomes the browser's own (I3,
  * F1).
  *
@@ -84,7 +84,7 @@ function parseRecord(key: string): Parsed | null {
 
 /**
  * This uid's readable records, oldest first; the unreadable ones are counted and left alone (P6, I1). Records of one
- * millisecond (a move made one project at a time, FX14) are ordered by their key's index, as they were written.
+ * millisecond (a move made one project at a time, FX14; a copy that found `{at}` taken, FX21) are ordered by their key's index, as they were written.
  */
 export function readLegacyRecords(uid: string): { records: Parsed[]; unreadable: number } {
   const records: Parsed[] = []

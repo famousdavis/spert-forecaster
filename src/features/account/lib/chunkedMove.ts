@@ -17,7 +17,7 @@ import { PROJECT_STORE_KEY, type LegacyRecord } from './persistTarget'
  *    read it back.
  * 2. Rewrite `spert-data` without that project. The store keeps its label throughout, so it stays held and unshown.
  * 3. Repeat until the store holds no project and no sprint. The caller then writes the empty browser store, as after a
- *    copy (the normal path).
+ *    copy (the normal path); the decision first keeps only the per-device settings (`decide.ts`, FX22).
  *
  * Crash safety: a stop between 1 and 2 leaves the project in both places. The store is still labelled, so the next read
  * (the router) or the next report (the decision) moves it again; a project whose latest copy in this account's records

@@ -14,7 +14,7 @@
  * | `spert_acct:tosPending` | `'*'` (verify once), or JSON `{uid, version}` (an acceptance record still owed) |
  * | `spert_acct:legacyDecide` | `'1'`: `spert-data` is a cloud-mode store awaiting auth's first report (D24 W-Q0) |
  * | `spert_acct:legacy:{uid}:{at}` | a legacy account store moved aside, waiting for its account (BUILD-SPEC §4–5) |
- * | `spert_acct:legacy:{uid}:{at}:{i}` | the same, written by a move made one project at a time (FX14, `chunkedMove.ts`) |
+ * | `spert_acct:legacy:{uid}:{at}:{i}` | the same, written by a move made one project at a time (FX14, `chunkedMove.ts`), or when `{at}` held another record (FX21) |
  * | `spert_acct:upload:{uid}:{src}:{id}` | an upload record `{accountId, at, fp, state, name}` |
  * | `spert_acct:unsent:{uid}:{heldId}` | changes held for an account at a sign-out |
  * | `spert_acct:dismissed:{uid}` | candidate keys dismissed by "Don't show again for these" |
@@ -55,7 +55,8 @@ export const legacyKey = (uid: string, at: number): string => `${LEGACY_PREFIX}$
 export const legacyPrefix = (uid: string): string => `${LEGACY_PREFIX}${uid}:`
 
 /**
- * A key for a record of `uid` written at `at` by a move made one project at a time (FX14): `{at}:{i}`, with `i` one past
+ * A key for a record of `uid` written at `at` by a move made one project at a time (FX14), or by a copy whose `{at}`
+ * already holds another record (FX21): `{at}:{i}`, with `i` one past
  * the highest index already used at that millisecond. So it never replaces an existing record, and among the records of
  * one millisecond it sorts after every earlier one (`legacySeq`).
  */

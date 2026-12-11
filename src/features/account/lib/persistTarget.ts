@@ -188,8 +188,9 @@ export interface LegacyRecord {
 /**
  * Moves a `spert-data` string aside for `uid` (`origin: 'later'`), unless a record of that uid already holds the same
  * bytes (with the same settings; any settings when this move carries none: FX22, a decision run again after it kept
- * only the per-device settings, and a later copy with no settings would hide the record's tile colours). Returns false when storage refused the record: the caller then moves it one project at a time
- * (`moveInChunks`), and if that stops too, leaves `spert-data` as it is.
+ * only the per-device settings, and a later copy with no settings would hide the record's tile colours). Returns false
+ * when storage refused the record: the caller then moves it one project at a time (`moveInChunks`), and if that stops
+ * too, leaves `spert-data` as it is.
  *
  * FX21: it never writes over a different record. If `{at}` already holds other content (another store moved for this
  * uid in the same millisecond, in this page or another tab), the record takes the next free key, `{at}:{i}`
