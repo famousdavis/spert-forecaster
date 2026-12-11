@@ -67,8 +67,9 @@ export function accountLoadOf(s: {
 
 /**
  * Settled signed out, but the project store's memory is not this browser's records (`browserProjectsUnread()` in
- * `persistTarget.ts`): a store held for auth's report after "Continue without signing in" (FX5), or a reset not yet
- * read back. The router drops every write then, so the page shows the waiting body, never an editable list.
+ * `persistTarget.ts`): a store still awaiting its decision (after "Continue without signing in" only if auth could not
+ * answer, FX15; or storage refused its move, FX14), a labelled store the router could not move, or a reset not yet read
+ * back. The router drops every write then, so the page shows the waiting body, never an editable list.
  */
 export function browserStoreWaits(status: AccountStatus, browserUnread: boolean): boolean {
   return status === 'signedOut' && browserUnread
