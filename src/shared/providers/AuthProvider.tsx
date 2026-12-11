@@ -36,7 +36,9 @@ import { useSignOutByChoice } from '@/features/account/hooks/useSignOutByChoice'
  * there is no storage mode. The status (`restoring | signedOut | signedIn`) lives in `session-store.ts`; this provider
  * is its only writer. Sign-outs (§8): by choice (flush up to 5 s, then I9's question), started by the app (a changed
  * Terms; a change of person, §6.2), and not started by this page (§8.3). The reason this page signs out is recorded
- * only just before Firebase is told, so a null event before then is a sign-out from elsewhere.
+ * only just before Firebase is told, so a null event before then is a sign-out from elsewhere. Firebase calls the
+ * listener with `null` before `signOut` resolves (§8 step 5): every sign-out resets memory before telling it, and the
+ * null of a sign-out by choice, which runs outside the chain, is ignored while its shared steps run (`ownSignOutRef`).
  */
 
 export type SignInResult = { ok: true } | { ok: false; code: string; error: unknown }
@@ -109,6 +111,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const popupConsumedRef = useRef(false)
   const pendingInteractiveUidRef = useRef<string | null>(null)
   const continuedWithoutRef = useRef(false)
+  /** A sign-out by choice is between its shared steps' start and its own settle: a null event then is its echo. */
+  const ownSignOutRef = useRef(false)
   const chainRef = useRef<Promise<void>>(Promise.resolve())
   const hintAtLoadRef = useRef<boolean | null>(null)
   const c16DoneRef = useRef(false)
@@ -131,6 +135,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [settleSignedOut])
 
   const onNullEvent = useCallback(async (): Promise<void> => {
+    // §8 step 5: the null of this page's own sign-out by choice, while its shared steps still run. The caller settles.
+    if (ownSignOutRef.current) return
     closeQuestion()
     const prev = lastUserRef.current
     if (prev && reasonRef.current === null) return signedOutElsewhere(prev.uid)
@@ -286,7 +292,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const { signOutByChoice, resolveUnsent, continueWithoutSigningIn } = useSignOutByChoice({
-    lastUserRef, reasonRef, continuedWithoutRef, settleSignedOut, setUnsent, setSigningOut, setAnnouncement,
+    lastUserRef, reasonRef, ownSignOutRef, continuedWithoutRef, settleSignedOut, setUnsent, setSigningOut, setAnnouncement,
   })
 
   return (

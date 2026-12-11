@@ -9,7 +9,7 @@ import { bumpSimulationGeneration } from '@/shared/lib/simulation-generation'
 import { useProjectStore } from '@/shared/state/project-store'
 import { useSettingsStore } from '@/shared/state/settings-store'
 import { CHANGELOG_PREFIX, HINT_KEY, UNSENT_PREFIX, changelogKey, lsKeys, lsRemove, lsSet, lsSetJSON } from './keys'
-import { PER_DEVICE_SETTINGS, setPersistTarget } from './persistTarget'
+import { PER_DEVICE_SETTINGS, resetWithoutPersisting, setPersistTarget } from './persistTarget'
 import { clearTosPending, endConnectAi } from './authSteps'
 import { endSession } from './sessionEnd'
 import { forgetTouched } from './touched'
@@ -24,8 +24,9 @@ import { projectPrefOf, type ProjectPref } from '@/shared/lib/project-prefs'
 /**
  * The account session's browser-side steps (ACCOUNT-CONTRACT §6.2, §8, §9.3; BUILD-SPEC §8), outside React so every
  * sign-out kind runs the same code in the same order. Nothing here changes this browser's own projects or settings (I4):
- * while a session lives the stores' target is `'account'`, so an in-memory reset writes nothing to `spert-data`, and only
- * after the reset does the target return to `'browser'` and the stores re-read this browser's own records.
+ * the in-memory reset runs before Firebase is told (§8 step 5: Firebase calls the auth listener with `null` before
+ * `signOut` resolves, so nothing may touch a store after it), it is never written to the browser's records whatever the
+ * target (`resetWithoutPersisting`), and only after it do the stores re-read this browser's own records.
  */
 
 // ── Holds (§8.1 K8, I3, D12) ──────────────────────────────────────────────────────────────────────────────────────
@@ -112,16 +113,18 @@ function resetAccountSettingsInMemory(): void {
 /**
  * Resets every session-scoped thing in memory: projects, sprints, the viewed project, forecast inputs, burn-up
  * configs, the roles, the cloud flags, the run records (`useForecastResultsStore.clearAll()`), in-flight simulations,
- * and the account-held settings. ⚠️ Call only while the target is `'account'`: the reset must never be persisted over
- * this browser's own store.
+ * and the account-held settings. Whatever the target, none of it is written to `spert-data` or `spert-settings`
+ * (`resetWithoutPersisting`), and neither store writes them again until it has re-read them (`showBrowserStore`).
  */
 export function resetInMemory(): void {
-  bumpSimulationGeneration()
-  useProjectStore.getState().clearProjectsOnSignOut()
-  resetAccountSettingsInMemory()
-  // Nothing of any account's settings has been read in the next session yet: its account-held settings are read-only
-  // until they are (BUILD-SPEC §7).
-  forgetAccountSettings()
+  resetWithoutPersisting(['projects', 'settings'], () => {
+    bumpSimulationGeneration()
+    useProjectStore.getState().clearProjectsOnSignOut()
+    resetAccountSettingsInMemory()
+    // Nothing of any account's settings has been read in the next session yet: its account-held settings are
+    // read-only until they are (BUILD-SPEC §7).
+    forgetAccountSettings()
+  })
 }
 
 /** Signed out: the stores read this browser's own records again (I4). */
@@ -181,9 +184,10 @@ export interface SharedStepOptions {
 /**
  * The shared steps, in order (§8; BUILD-SPEC §8): the session ends (every locked step waiting on the network gives up,
  * a late acceptance write caches nothing, the touched set is forgotten); (1) sync stops, explicitly; (2) Connect AI ends,
- * the holds are written, the registry is forgotten and the Firestore instance replaced — before steps 3–5; (3) the
- * account's change log; (4) the hint and the acceptance; (5) `signOut`. Then the in-memory state is reset. The caller
- * then shows the browser's store (sign-outs) and goes to the Projects tab.
+ * the holds are written (from memory, so before the reset), the registry is forgotten and the Firestore instance
+ * replaced — before steps 3–5; (3) the account's change log; (4) the hint and the acceptance; then the in-memory state
+ * is reset; (5) `signOut`, the LAST step: Firebase calls the auth listener with `null` before its promise settles, so
+ * nothing after it may touch a store. The caller then shows the browser's store (sign-outs) and goes to the Projects tab.
  */
 export async function runSharedSteps(opts: SharedStepOptions): Promise<HoldOutcome> {
   endSession()
@@ -196,6 +200,7 @@ export async function runSharedSteps(opts: SharedStepOptions): Promise<HoldOutco
   await replaceFirestore()
   if (opts.uid) lsRemove(changelogKey(opts.uid))
   if (opts.removeHint) removeHintAndAcceptance(opts.byChoice)
+  resetInMemory()
   if (opts.signOut && auth) {
     opts.beforeSignOut?.()
     try {
@@ -204,6 +209,5 @@ export async function runSharedSteps(opts: SharedStepOptions): Promise<HoldOutco
       console.error('[spert-account] sign-out failed:', e instanceof Error ? e.message : 'unknown')
     }
   }
-  resetInMemory()
   return outcome
 }

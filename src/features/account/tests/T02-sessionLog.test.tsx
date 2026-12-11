@@ -46,6 +46,7 @@ import { setGoHome } from '../lib/navigation'
 import { accountHeldEditable, useAccountHeld } from '../lib/accountHeld'
 import { forgetAccountSettings } from '../lib/accountSettingsRead'
 import { endSession } from '../lib/sessionEnd'
+import { fakeSignOut } from './acctFake'
 
 const user = (uid: string) => ({ uid, providerData: [{ providerId: 'google.com' }], displayName: uid, email: `${uid}@example.com` }) as unknown as User
 const A = user('uid-A')
@@ -116,7 +117,7 @@ beforeEach(() => {
   resetPersistTargetForTests()
   resetRegistry()
   forgetAccountSettings()
-  H.signOut.mockReset().mockImplementation(async () => { setTimeout(() => { void H.listener?.(null) }, 0) })
+  H.signOut.mockReset().mockImplementation(fakeSignOut(() => H.listener))
   H.read.mockReset().mockResolvedValue('current')
   H.popup.mockReset()
   setGoHome(vi.fn())

@@ -44,6 +44,7 @@ import { setCandidates } from '../lib/candidates'
 import { AccountChip } from '../components/AccountChip'
 import { AccountDialog } from '../components/AccountDialog'
 import { AccountAnnouncer } from '../components/AccountAnnouncer'
+import { fakeSignOut } from './acctFake'
 
 const A = { uid: 'uid-A', providerData: [{ providerId: 'google.com' }], displayName: 'Lovelace, Ada', email: 'ada@example.com' } as unknown as User
 const ACCEPT = 'spert_tos_accepted_version'
@@ -101,7 +102,7 @@ beforeEach(() => {
   resetRegistry()
   setCandidates(null)
   useProjectStore.setState({ projects: [], sprints: [], projectRoles: {}, cloudDataLoaded: false, _originRef: 'o-1' } as never)
-  H.signOut.mockReset().mockImplementation(async () => { setTimeout(() => { void H.listener?.(null) }, 0) })
+  H.signOut.mockReset().mockImplementation(fakeSignOut(() => H.listener))
   H.popup.mockReset()
   H.write.mockReset().mockResolvedValue(undefined)
   setGoHome(() => {})

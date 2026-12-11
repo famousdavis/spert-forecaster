@@ -13,6 +13,7 @@ import type { FirestoreProjectDoc } from '@/shared/firebase/types'
 const H = vi.hoisted(() => ({
   listener: null as null | ((u: unknown) => unknown),
   auth: { currentUser: null as null | { uid: string } },
+  signOut: vi.fn(),
   popup: vi.fn(),
   load: vi.fn(),
 }))
@@ -22,7 +23,7 @@ vi.mock('firebase/auth', () => ({
     H.listener = cb
     return () => { H.listener = null }
   },
-  signOut: vi.fn(async () => {}),
+  signOut: () => H.signOut(),
 }))
 vi.mock('@/shared/firebase/config', () => ({ auth: H.auth, db: null, isFirebaseAvailable: true, replaceFirestore: async () => {} }))
 vi.mock('@/shared/firebase/auth', () => ({ signInWithGoogle: () => H.popup(), signInWithMicrosoft: () => H.popup() }))
@@ -50,6 +51,7 @@ import { resetPersistTargetForTests } from '../lib/persistTarget'
 import { reset as resetRegistry } from '../lib/writeRegistry'
 import { setGoHome } from '../lib/navigation'
 import { ctx, envelope, makePage, settle, storedProjectIds, user } from './sessionHarness'
+import { fakeSignOut } from './acctFake'
 
 const B = user('uid-B')
 const page = makePage(() => H.listener)
@@ -62,6 +64,7 @@ const inStore = () => useProjectStore.getState().projects.map((p) => p.id).sort(
 
 let answer: (m: Map<string, FirestoreProjectDoc>) => void
 beforeEach(() => {
+  H.signOut.mockReset().mockImplementation(fakeSignOut(() => H.listener))
   localStorage.clear()
   sessionStorage.clear()
   resetPersistTargetForTests()

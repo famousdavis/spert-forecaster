@@ -61,6 +61,7 @@ import { getPersistTarget, resetPersistTargetForTests } from '../lib/persistTarg
 import { reset as resetRegistry } from '../lib/writeRegistry'
 import { setGoHome } from '../lib/navigation'
 import { ctx, envelope, makePage, settle, storedProjectIds, user } from './sessionHarness'
+import { fakeSignOut } from './acctFake'
 
 const A = user('uid-A')
 const page = makePage(() => H.listener)
@@ -76,7 +77,7 @@ beforeEach(() => {
   H.inFlight.clear()
   H.readMode = { kind: 'delay', ms: 20, version: TOS_VERSION }
   H.replace.mockClear()
-  H.signOut.mockReset().mockImplementation(async () => { setTimeout(() => { void H.listener?.(null) }, 0) })
+  H.signOut.mockReset().mockImplementation(fakeSignOut(() => H.listener))
   goHome.mockClear()
   setGoHome(goHome)
   vi.spyOn(console, 'info').mockImplementation(() => {})
@@ -131,7 +132,7 @@ describe('C1: a restore ended while its Terms read is in flight never settles', 
     // Firebase's signOut is a round trip: the read's rejection (5 ms after terminate) lands while it is still out,
     // so the session is still Restoring when the late answer arrives and only the generation check stands between
     // it and a settle.
-    H.signOut.mockImplementation(() => new Promise<void>((r) => setTimeout(() => { r(); void H.listener?.(null) }, 30)))
+    H.signOut.mockImplementation(fakeSignOut(() => H.listener, { delayMs: 30 }))
     await page.load(true)
     const handled = H.listener!(A) as Promise<void>
     await settle()

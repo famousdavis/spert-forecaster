@@ -113,6 +113,50 @@ export const configMock = () => ({
   replaceFirestore: async () => {},
 })
 
+// ── Firebase Auth's `signOut` (FX1): the ONE fake every account and provider test uses ─────────────────────────────
+
+/**
+ * The order between a `signOut` promise and the auth listener's `null`:
+ * - `'sdk'` (the default, every test but one): the listener gets the null BEFORE the promise settles, as the SDK does.
+ *   firebase 12.12.1 (`@firebase/auth` 1.13.0, `node_modules/@firebase/auth/dist/esm/index-568d0403.js:2890-2893`):
+ *   `signOut` → `_updateCurrentUser(null)` → `this.queue(async () => { await this.directlySetCurrentUser(user);
+ *   this.notifyAuthListeners() })`, and the promise settles after that queued action; `notifyAuthListeners` (`:3076-3086`)
+ *   calls `authStateSubscription.next`, whose observer `@firebase/util` 1.15.0 calls a microtask later
+ *   (`dist/index.esm.js:1744-1748`, `this.task.then(...)`). This fake then lets a whole task pass before it settles,
+ *   so everything the page does on that null has run first: never a weaker order than the SDK's.
+ * - `'after-resolve'`: the opposite, the null a task after the promise settled. Kept for ONE case, so both orders are
+ *   shown safe.
+ *
+ * `delayMs` is the round trip before either. `at` sees the two moments: `'notify'` just before the listener is called
+ * (what the page holds when Firebase tells it), `'resolve'` just before the promise settles.
+ */
+export type SignOutOrder = 'sdk' | 'after-resolve'
+export type SignOutMoment = 'notify' | 'resolve'
+
+export function fakeSignOut(
+  listener: () => ((u: unknown) => unknown) | null | undefined,
+  opts: { order?: SignOutOrder; delayMs?: number; at?: (moment: SignOutMoment) => void } = {},
+): () => Promise<void> {
+  const nextTask = () => new Promise<void>((r) => setTimeout(r, 0))
+  return async () => {
+    if (opts.delayMs) await new Promise<void>((r) => setTimeout(r, opts.delayMs))
+    if (opts.order === 'after-resolve') {
+      setTimeout(() => {
+        opts.at?.('notify')
+        void listener()?.(null)
+      }, 0)
+      opts.at?.('resolve')
+      return
+    }
+    await Promise.resolve() // the auth instance's queue: `directlySetCurrentUser`
+    await Promise.resolve() // the observer, a microtask after `notifyAuthListeners`
+    opts.at?.('notify')
+    void listener()?.(null)
+    await nextTask() // the page's handling of the null runs before the promise settles
+    opts.at?.('resolve')
+  }
+}
+
 // ── Synthetic data ───────────────────────────────────────────────────────────────────────────────────────────────
 
 export function project(id: string, name: string, extra: Partial<Project> = {}): Project {

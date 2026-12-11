@@ -15,6 +15,7 @@ import { act, cleanup, fireEvent, renderHook, screen } from '@testing-library/re
 const H = vi.hoisted(() => ({
   listener: null as null | ((u: unknown) => unknown),
   auth: { currentUser: null as null | { uid: string } },
+  signOut: vi.fn(),
   popup: vi.fn(),
   writes: [] as string[],
 }))
@@ -24,7 +25,7 @@ vi.mock('firebase/auth', () => ({
     H.listener = cb
     return () => { H.listener = null }
   },
-  signOut: vi.fn(async () => {}),
+  signOut: () => H.signOut(),
 }))
 vi.mock('@/shared/firebase/config', () => ({ auth: H.auth, db: null, isFirebaseAvailable: true, replaceFirestore: async () => {} }))
 vi.mock('@/shared/firebase/auth', () => ({ signInWithGoogle: () => H.popup(), signInWithMicrosoft: () => H.popup() }))
@@ -68,6 +69,7 @@ import { setGoHome } from '../lib/navigation'
 import { resetSessionForTests } from '../lib/session-store'
 import { ctx, makePage, storedProjectIds, user } from './sessionHarness'
 import type { Milestone } from '@/shared/types'
+import { fakeSignOut } from './acctFake'
 
 const A = user('uid-A')
 const page = makePage(() => H.listener)
@@ -91,6 +93,7 @@ function OwnMilestones() {
 let teardowns = 0
 let offBus: () => void = () => {}
 beforeEach(() => {
+  H.signOut.mockReset().mockImplementation(fakeSignOut(() => H.listener))
   localStorage.clear()
   sessionStorage.clear()
   resetPersistTargetForTests()

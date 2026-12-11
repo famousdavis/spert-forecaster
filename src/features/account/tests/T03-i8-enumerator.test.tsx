@@ -44,6 +44,7 @@ import { setGoHome } from '../lib/navigation'
 import { useAccountHeld } from '../lib/accountHeld'
 import { forgetAccountSettings } from '../lib/accountSettingsRead'
 import { ctx, envelope, makePage, project, settle, user } from './sessionHarness'
+import { fakeSignOut } from './acctFake'
 
 const A = user('uid-A')
 const B = user('uid-B')
@@ -105,7 +106,7 @@ beforeEach(() => {
   resetRegistry()
   forgetAccountSettings()
   localStorage.setItem('spert-data', envelope(OWN))
-  H.signOut.mockReset().mockImplementation(async () => { setTimeout(() => { void H.listener?.(null) }, 0) })
+  H.signOut.mockReset().mockImplementation(fakeSignOut(() => H.listener))
   H.read.mockReset().mockResolvedValue('current')
   H.popup.mockReset()
   setGoHome(vi.fn())

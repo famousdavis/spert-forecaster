@@ -40,6 +40,7 @@ import { resetPersistTargetForTests } from '../lib/persistTarget'
 import { outstanding, reset as resetRegistry, trackWrite } from '../lib/writeRegistry'
 import { setGoHome } from '../lib/navigation'
 import { ctx, envelope, keys, makePage, project, settle, storedProjectIds, user } from './sessionHarness'
+import { fakeSignOut } from './acctFake'
 
 const A = user('uid-A')
 const B = user('uid-B')
@@ -63,7 +64,7 @@ beforeEach(() => {
   resetPersistTargetForTests()
   resetRegistry()
   localStorage.setItem('spert-data', envelope(['own']))
-  H.signOut.mockReset().mockImplementation(async () => { setTimeout(() => { void H.listener?.(null) }, 0) })
+  H.signOut.mockReset().mockImplementation(fakeSignOut(() => H.listener))
   H.read.mockReset().mockResolvedValue('current')
   H.write.mockReset().mockResolvedValue(undefined)
   setGoHome(vi.fn())

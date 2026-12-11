@@ -38,6 +38,7 @@ import { resetPersistTargetForTests } from '../lib/persistTarget'
 import { reset as resetRegistry, trackWrite } from '../lib/writeRegistry'
 import { setGoHome } from '../lib/navigation'
 import { ctx, envelope, makePage, project, settle, user } from './sessionHarness'
+import { fakeSignOut } from './acctFake'
 
 const A = user('uid-A')
 const B = user('uid-B')
@@ -66,7 +67,7 @@ beforeEach(() => {
   localStorage.setItem('spert_tos_accepted_version', TOS_VERSION)
   nav.reload.mockReset(); nav.assign.mockReset(); nav.replace.mockReset(); nav.hrefWrites = []
   replaceLocation()
-  H.signOut.mockReset().mockImplementation(async () => { setTimeout(() => { void H.listener?.(null) }, 0) })
+  H.signOut.mockReset().mockImplementation(fakeSignOut(() => H.listener))
   H.read.mockReset().mockResolvedValue('current')
   H.popup.mockReset().mockImplementation(async () => { await H.listener!(A); return A })
   setGoHome(vi.fn())

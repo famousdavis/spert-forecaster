@@ -24,6 +24,9 @@ import { awaitsLegacyDecision, hasHint, legacyKey, legacyPrefix, lsGet, lsKeys, 
  * - a `spert-data` holding a `cloudAccountId` (only a v0.55.1 tab still open writes one now) is an account's view: it
  *   is moved aside, for that account only, and never shown signed out. If the move fails, it is neither shown nor
  *   written over.
+ *
+ * And one for both stores, whatever the target: an in-memory reset is never written to the browser's records
+ * (`resetWithoutPersisting`, FX1).
  */
 
 // The boot phase runs here, at this module's evaluation, so it has run before either store hydrates through it.
@@ -50,9 +53,45 @@ export function setPersistTarget(next: PersistTarget): void {
   target = next
 }
 
-/** Tests only: forget the target, so the next read decides it again from the hint. */
+/** Tests only: forget the target, so the next read decides it again from the hint (and forget the reset guard). */
 export function resetPersistTargetForTests(): void {
   target = null
+  sealDepth = 0
+  unread.projects = false
+  unread.settings = false
+}
+
+// ── The reset guard (FX1; ACCOUNT-CONTRACT §8 step 5, I4) ────────────────────────────────────────────────────────
+
+/**
+ * An in-memory reset of the persisted stores (a session's end, a new session) never reaches this browser's own records,
+ * WHATEVER the target is when it runs. Firebase calls the auth listener with `null` before `signOut` resolves (§8 step
+ * 5), and a session can end while the page still shows this browser's store (a Terms sign-out at a settle with no
+ * hint), so the target is not proof on its own.
+ *
+ * - While `reset` runs, neither store writes anything to the browser: not `spert-data`, not `spert-settings`, not even
+ *   the settings' per-device fields.
+ * - After it, until a store reads this browser's records again (a rehydrate with the target `'browser'`), its memory is
+ *   the reset, not those records: the project store writes nothing to `spert-data`, and the settings store writes only
+ *   its per-device fields. Settling signed out re-reads them (`browserViewUnread`).
+ */
+export type ResetStore = 'projects' | 'settings'
+let sealDepth = 0
+const unread: Record<ResetStore, boolean> = { projects: false, settings: false }
+
+export function resetWithoutPersisting(stores: readonly ResetStore[], reset: () => void): void {
+  for (const s of stores) unread[s] = true
+  sealDepth++
+  try {
+    reset()
+  } finally {
+    sealDepth--
+  }
+}
+
+/** A reset has not yet been replaced in memory by this browser's records: settling signed out must re-read them. */
+export function browserViewUnread(): boolean {
+  return unread.projects || unread.settings
 }
 
 // ── The project store: `spert-data` ──────────────────────────────────────────────────────────────────────────────
@@ -135,11 +174,17 @@ function browserStoreUsable(now: number): boolean {
 export const projectStorage: PersistStorage<Partial<PersistedProjects>> = {
   getItem: (name) => {
     if (typeof window === 'undefined' || getPersistTarget() === 'account') return null
+    unread.projects = false
     if (!browserStoreUsable(Date.now())) return emptyBrowserStore(originOf(parseEnvelope(lsGet(name))))
     return parseEnvelope(lsGet(name))
   },
   setItem: (name, value) => {
     if (typeof window === 'undefined' || getPersistTarget() === 'account') return
+    // During a reset too: `resetWithoutPersisting` marks the store unread before the reset runs.
+    if (unread.projects) {
+      console.error('[spert-account] this browser\'s projects have not been read again since a reset; the change is kept in memory only')
+      return
+    }
     if (!browserStoreUsable(Date.now())) {
       console.error('[spert-account] this browser\'s store is held for a decision; the change is kept in memory only')
       return
@@ -180,12 +225,16 @@ export const settingsStorage: PersistStorage<Record<string, unknown>> = {
   getItem: (name) => {
     if (typeof window === 'undefined') return null
     const env = readSettings(name)
-    if (browserSettingsUsable()) return env
+    if (browserSettingsUsable()) {
+      unread.settings = false
+      return env
+    }
     return env ? { state: perDeviceOnly(env.state), version: env.version } : null
   },
   setItem: (name, value) => {
-    if (typeof window === 'undefined') return
-    if (browserSettingsUsable()) {
+    // During a reset nothing, not even the per-device fields (the reset leaves them as they are).
+    if (typeof window === 'undefined' || sealDepth > 0) return
+    if (browserSettingsUsable() && !unread.settings) {
       lsSet(name, JSON.stringify(value))
       return
     }

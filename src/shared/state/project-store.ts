@@ -4,7 +4,7 @@
 
 import { create } from 'zustand'
 import { persist, type PersistStorage } from 'zustand/middleware'
-import { projectStorage } from '@/features/account/lib/persistTarget'
+import { projectStorage, resetWithoutPersisting } from '@/features/account/lib/persistTarget'
 import { accountHeldEditable } from '@/features/account/lib/accountHeld'
 import type { Project, Sprint, ProductivityAdjustment, Milestone, ForecastInputs } from '@/shared/types'
 import { STORAGE_KEY, getWorkspaceId, currentStorageRef, appendChangeLogEntry, type ChangeLogEntry } from './storage'
@@ -911,10 +911,11 @@ export const useProjectStore = create<ProjectState>()(
         // although ChangeLogEntry has no actor field, the timeline of
         // operations fingerprints the prior user's activity on shared
         // devices and would otherwise leak into the next user's exports.
-        // Does NOT emit to syncBus: the sign-out path revokes credentials
-        // before this fires, and a cloud-side 'project:delete' storm is
-        // not the intent.
-        set({
+        // Does NOT emit to syncBus: the sign-out path stops sync before
+        // this fires, and a cloud-side 'project:delete' storm is not the
+        // intent. Never written to `spert-data`, whatever the persist
+        // target (FX1, `resetWithoutPersisting`): it empties MEMORY only.
+        resetWithoutPersisting(['projects'], () => set({
           projects: [],
           sprints: [],
           viewingProjectId: null,
@@ -926,7 +927,7 @@ export const useProjectStore = create<ProjectState>()(
           cloudLoadError: null,
           projectRoles: {},
           cloudAccountId: '',
-        })
+        }))
         // Same rationale, one store over: the run record holds a previous
         // user's raw trial arrays, and the view-state map holds their target
         // dates and percentile selections. Called from all three of this

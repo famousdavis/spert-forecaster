@@ -10,7 +10,8 @@ import { act, cleanup, render, waitFor } from '@testing-library/react'
 
 vi.mock('firebase/firestore', async () => (await import('./acctFake')).firestoreMock())
 vi.mock('@/shared/firebase/config', async () => (await import('./acctFake')).configMock())
-vi.mock('firebase/auth', () => ({ signOut: vi.fn(async () => {}) }))
+// The shared `signOut` fake (FX1); these cases pass `signOut: false`, so it is never called.
+vi.mock('firebase/auth', async () => ({ signOut: (await import('./acctFake')).fakeSignOut(() => null) }))
 const auth = vi.hoisted(() => ({
   value: { user: null as null | { uid: string; email: string }, status: 'signedOut', interactiveSignIns: 0, settledByRestoreWithHint: false },
 }))

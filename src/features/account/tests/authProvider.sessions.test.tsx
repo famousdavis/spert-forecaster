@@ -45,6 +45,7 @@ import { reset as resetRegistry, trackWrite } from '../lib/writeRegistry'
 import { setGoHome } from '../lib/navigation'
 import { endSession } from '../lib/sessionEnd'
 import type { Project } from '@/shared/types'
+import { fakeSignOut } from './acctFake'
 
 const A = { uid: 'uid-A', providerData: [{ providerId: 'google.com' }], displayName: 'Ada', email: 'a@example.com' } as unknown as User
 const B = { uid: 'uid-B', providerData: [{ providerId: 'google.com' }], displayName: 'Bea', email: 'b@example.com' } as unknown as User
@@ -93,7 +94,7 @@ beforeEach(() => {
   resetPersistTargetForTests()
   resetRegistry()
   useProjectStore.setState({ projects: [], sprints: [], projectRoles: {}, cloudDataLoaded: false, _originRef: 'o-1' } as never)
-  H.signOut.mockReset().mockImplementation(async () => { setTimeout(() => { void H.listener?.(null) }, 0) })
+  H.signOut.mockReset().mockImplementation(fakeSignOut(() => H.listener))
   H.replace.mockClear()
   H.read.mockReset().mockResolvedValue('current')
   H.write.mockReset().mockResolvedValue(undefined)
