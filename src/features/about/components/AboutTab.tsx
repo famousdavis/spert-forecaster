@@ -9,7 +9,7 @@ import type { ReactNode } from 'react'
 import { APP_VERSION } from '@/shared/constants'
 import { AI_PRIVACY_URL } from '@/features/connect-ai/constants'
 import { CopyrightYear } from '@/shared/lib/copyright'
-import { aboutUntilSignInText, aboutWhenSignedInText } from '@/shared/lib/spert-account'
+import { aboutHeldText, aboutUntilSignInText, aboutWhenSignedInText } from '@/shared/lib/spert-account'
 import { FC_WORDS } from '@/features/account/lib/words'
 import { Segments } from '@/features/account/components/Segments'
 
@@ -132,10 +132,12 @@ export function AboutTab() {
 
       <section>
         <h2>Your data and storage</h2>
-        {/* ACCOUNT-CONTRACT §11.3: the module's two paragraphs (Forecaster has Connect AI, and holds no work for an
-            account, so no third). `data-sf-account="1"` above is the adoption marker (§15.2). */}
+        {/* ACCOUNT-CONTRACT §11.3: the module's two shared paragraphs (Forecaster has Connect AI), then the held
+            paragraph, because Forecaster holds old stores' records and unsent changes for an account (D24).
+            `data-sf-account="1"` above is the adoption marker (§15.2). */}
         <p><Segments value={aboutUntilSignInText(FC_WORDS, true)} /></p>
         <p><Segments value={aboutWhenSignedInText(FC_WORDS)} /></p>
+        <p><Segments value={[aboutHeldText(FC_WORDS)]} /></p>
       </section>
 
       <section className="sf-about-legal" data-sf="about-legal">
