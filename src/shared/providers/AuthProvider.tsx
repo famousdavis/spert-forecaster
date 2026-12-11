@@ -13,7 +13,7 @@ import { writeUserProfile } from '@/shared/firebase/profileWrites'
 import { syncBus } from '@/shared/firebase/sync-bus'
 import { clearTosCache } from '@/features/auth/lib/tos'
 import type { Provider } from '@/shared/lib/spert-account'
-import { hasHint, readOldMode } from '@/features/account/lib/keys'
+import { awaitsLegacyDecision, hasHint, readOldMode } from '@/features/account/lib/keys'
 import { goHome } from '@/features/account/lib/navigation'
 import { clearInviteToken, noteInviteTokenAtSettle } from '@/features/account/lib/inviteToken'
 import { sessionGeneration } from '@/features/account/lib/sessionEnd'
@@ -25,7 +25,7 @@ import {
 import {
   blurAndCommit, endConnectAi, isPendingCurrentFor, setTosPending, termsCheck, writeAcceptanceRecord,
 } from '@/features/account/lib/authSteps'
-import { resetInMemory, runSharedSteps, unsentNow, writeHint } from '@/features/account/lib/sessionSteps'
+import { resetInMemory, runSharedSteps, showBrowserStore, unsentNow, writeHint } from '@/features/account/lib/sessionSteps'
 import { beginSessionLog } from '@/features/account/lib/sessionLog'
 import { useLegacyDecision } from '@/features/account/hooks/useLegacyDecision'
 import { useSignedOutSettle } from '@/features/account/hooks/useSignedOutSettle'
@@ -237,7 +237,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (hintAtLoadRef.current === null) hintAtLoadRef.current = hasHint()
     if (!auth) {
+      // No Firebase in the build: this is auth's first report (no user). The stores hydrated before it, while the store
+      // awaited the decision (shown empty, unwritten), so the decided store is read again before it is shown (FX4).
+      const awaited = awaitsLegacyDecision()
       runDecision(null)
+      if (awaited) void showBrowserStore()
       return
     }
     return onAuthStateChanged(auth, (u) => {
