@@ -2,6 +2,7 @@
 // Licensed under the GNU General Public License v3.0.
 // See LICENSE file in the project root for full license text.
 
+import { useSyncExternalStore } from 'react'
 import type { PersistStorage, StorageValue } from 'zustand/middleware'
 import { runBootPhase } from './boot'
 import { awaitsLegacyDecision, hasHint, legacyKey, legacyPrefix, lsGet, lsKeys, lsJSON, lsSet, lsSetJSON } from './keys'
@@ -26,7 +27,8 @@ import { awaitsLegacyDecision, hasHint, legacyKey, legacyPrefix, lsGet, lsKeys, 
  *   written over.
  *
  * And one for both stores, whatever the target: an in-memory reset is never written to the browser's records
- * (`resetWithoutPersisting`, FX1).
+ * (`resetWithoutPersisting`, FX1). While the project store's memory is not this browser's records (a reset, or a
+ * stand-in read while the store is held), the page shows the waiting body, never an editable list (FX5).
  */
 
 // The boot phase runs here, at this module's evaluation, so it has run before either store hydrates through it.
@@ -57,7 +59,7 @@ export function setPersistTarget(next: PersistTarget): void {
 export function resetPersistTargetForTests(): void {
   target = null
   sealDepth = 0
-  unread.projects = false
+  setProjectsUnread(false)
   unread.settings = false
 }
 
@@ -80,7 +82,10 @@ let sealDepth = 0
 const unread: Record<ResetStore, boolean> = { projects: false, settings: false }
 
 export function resetWithoutPersisting(stores: readonly ResetStore[], reset: () => void): void {
-  for (const s of stores) unread[s] = true
+  for (const s of stores) {
+    if (s === 'projects') setProjectsUnread(true)
+    else unread[s] = true
+  }
   sealDepth++
   try {
     reset()
@@ -92,6 +97,37 @@ export function resetWithoutPersisting(stores: readonly ResetStore[], reset: () 
 /** A reset has not yet been replaced in memory by this browser's records: settling signed out must re-read them. */
 export function browserViewUnread(): boolean {
   return unread.projects || unread.settings
+}
+
+// ── The project store's memory is not this browser's records (FX5) ────────────────────────────────────────────────
+
+/*
+ * True after a reset (above) and after a read that found `spert-data` held (awaiting its decision, or an account's view
+ * that could not be moved aside): the store then holds an empty stand-in and the router drops every write to it. Signed
+ * out, the page shows the waiting body while this is true, never an editable list (Rev-ACCT-FCPR-C §2.3: "Continue
+ * without signing in" before any auth report). A read of the usable store clears it.
+ */
+const unreadListeners = new Set<() => void>()
+
+function setProjectsUnread(next: boolean): void {
+  if (unread.projects === next) return
+  unread.projects = next
+  for (const l of unreadListeners) l()
+}
+
+/** The project store's memory is not this browser's records (a reset, or a stand-in for a held store). */
+export function browserProjectsUnread(): boolean {
+  return unread.projects
+}
+
+function subscribeProjectsUnread(listener: () => void): () => void {
+  unreadListeners.add(listener)
+  return () => { unreadListeners.delete(listener) }
+}
+
+/** `browserProjectsUnread()` for a component. The server renders false (it has no browser store). */
+export function useBrowserProjectsUnread(): boolean {
+  return useSyncExternalStore(subscribeProjectsUnread, browserProjectsUnread, () => false)
 }
 
 // ── The project store: `spert-data` ──────────────────────────────────────────────────────────────────────────────
@@ -174,15 +210,18 @@ function browserStoreUsable(now: number): boolean {
 export const projectStorage: PersistStorage<Partial<PersistedProjects>> = {
   getItem: (name) => {
     if (typeof window === 'undefined' || getPersistTarget() === 'account') return null
-    unread.projects = false
-    if (!browserStoreUsable(Date.now())) return emptyBrowserStore(originOf(parseEnvelope(lsGet(name))))
+    const usable = browserStoreUsable(Date.now())
+    // A held store is read as an empty stand-in, which is not this browser's records (FX5).
+    setProjectsUnread(!usable)
+    if (!usable) return emptyBrowserStore(originOf(parseEnvelope(lsGet(name))))
     return parseEnvelope(lsGet(name))
   },
   setItem: (name, value) => {
     if (typeof window === 'undefined' || getPersistTarget() === 'account') return
-    // During a reset too: `resetWithoutPersisting` marks the store unread before the reset runs.
+    // During a reset too: `resetWithoutPersisting` marks the store unread before the reset runs. And while it holds
+    // the stand-in for a held store (FX5).
     if (unread.projects) {
-      console.error('[spert-account] this browser\'s projects have not been read again since a reset; the change is kept in memory only')
+      console.error('[spert-account] this browser\'s projects have not been read (since a reset, or while held); the change is kept in memory only')
       return
     }
     if (!browserStoreUsable(Date.now())) {

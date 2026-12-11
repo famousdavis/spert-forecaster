@@ -184,11 +184,14 @@ describe('touched, syncStop, session predicates', () => {
   })
 
   it('imports are ready only settled signed out, or signed in with the account loaded (F4)', () => {
-    expect(importsReady('restoring', 'ready')).toBe(false)
-    expect(importsReady('signedOut', 'loading')).toBe(true)
-    expect(importsReady('signedIn', 'loading')).toBe(false)
-    expect(importsReady('signedIn', 'unreachable')).toBe(false)
-    expect(importsReady('signedIn', 'ready')).toBe(true)
+    expect(importsReady('restoring', 'ready', false)).toBe(false)
+    expect(importsReady('signedOut', 'loading', false)).toBe(true)
+    expect(importsReady('signedIn', 'loading', false)).toBe(false)
+    expect(importsReady('signedIn', 'unreachable', false)).toBe(false)
+    expect(importsReady('signedIn', 'ready', false)).toBe(true)
+    // FX5: signed out with a stand-in for a held store (or a reset not read back) in memory: no import.
+    expect(importsReady('signedOut', 'loading', true)).toBe(false)
+    expect(importsReady('signedIn', 'ready', true)).toBe(true)
     expect(awaitsAccount('restoring', 'ready')).toBe(true)
     expect(awaitsAccount('signedIn', 'unreachable')).toBe(true)
     expect(awaitsAccount('signedOut', 'loading')).toBe(false)

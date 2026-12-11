@@ -14,10 +14,10 @@ import { exportWorkspaceBackup } from '@/features/projects/lib/export-backup'
 const noop = () => {}
 
 /**
- * The Projects heading row while the account restores or loads (ACCT26 §9.1, §9.4; Brief 40, R2 before), when the
- * CloudLoadingPanel stands in for ProjectsTab's body. Contract §7 ("Loading"): the frame and the heading row render at
- * full geometry and only the body waits, and the toolbar's four buttons keep their fixed places (Nov 8: never hidden,
- * disabled instead).
+ * The Projects heading row while the account restores or loads, or this browser's store is held (ACCT26 §9.1, §9.4,
+ * FX5; Brief 40, R2 before), when the CloudLoadingPanel stands in for ProjectsTab's body. Contract §7 ("Loading"): the
+ * frame and the heading row render at full geometry and only the body waits, and the toolbar's four buttons keep their
+ * fixed places (Nov 8: never hidden, disabled instead).
  *
  * The gates: Export All as always (disabled with no projects; it is a read); Import as always while the account is
  * pending (disabled). Load Sample and New Project are

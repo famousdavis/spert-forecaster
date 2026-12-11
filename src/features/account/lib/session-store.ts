@@ -66,11 +66,21 @@ export function accountLoadOf(s: {
 }
 
 /**
- * Imports (the crosslink receiver included) may run (F4): settled signed out, or signed in with the account loaded.
- * Never while restoring, and never while the account's first load is outstanding or failing.
+ * Settled signed out, but the project store's memory is not this browser's records (`browserProjectsUnread()` in
+ * `persistTarget.ts`): a store held for auth's report after "Continue without signing in" (FX5), or a reset not yet
+ * read back. The router drops every write then, so the page shows the waiting body, never an editable list.
  */
-export function importsReady(status: AccountStatus, load: AccountLoad): boolean {
-  return status === 'signedOut' || (status === 'signedIn' && load === 'ready')
+export function browserStoreWaits(status: AccountStatus, browserUnread: boolean): boolean {
+  return status === 'signedOut' && browserUnread
+}
+
+/**
+ * Imports (the crosslink receiver included) may run (F4): settled signed out with this browser's records in memory
+ * (FX5), or signed in with the account loaded. Never while restoring, and never while the account's first load is
+ * outstanding or failing.
+ */
+export function importsReady(status: AccountStatus, load: AccountLoad, browserUnread: boolean): boolean {
+  return (status === 'signedOut' && !browserUnread) || (status === 'signedIn' && load === 'ready')
 }
 
 /** The project body waits (the frame's loading state, §9.1, §9.4): restoring, or signed in before the first load. */

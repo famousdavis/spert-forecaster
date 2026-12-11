@@ -4,7 +4,7 @@
 
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, type ReactNode } from 'react'
 import { useSettingsStore, TRIAL_COUNT_OPTIONS, type TrialCount } from '@/shared/state/settings-store'
 import { CHART_FONT_SIZE_LABELS, type ChartFontSize, DISTRIBUTION_TYPES, DISTRIBUTION_LABELS, type DistributionType } from '@/shared/types/burn-up'
 import { useTheme, type Theme } from '@/shared/hooks/useTheme'
@@ -45,7 +45,11 @@ const DISTRIBUTION_DESCRIPTIONS: Record<DistributionType, string> = {
     'Uniform — every velocity in the range equally likely; the most conservative shape, useful when you have little basis to prefer any one value.',
 }
 
-export function SettingsTab() {
+/**
+ * `projectsWait`: while the project list waits (restoring, the account loading or unreachable, or this browser's store
+ * held), the waiting body Export Projects shows instead of a list (FX6; I11, §9.4). Null when the list may show.
+ */
+export function SettingsTab({ projectsWait = null }: { projectsWait?: ReactNode } = {}) {
   const {
     autoRecalculate,
     setAutoRecalculate,
@@ -406,7 +410,7 @@ export function SettingsTab() {
       <ExportAttributionSection />
 
       {/* Export Projects */}
-      <ExportProjectsSection />
+      <ExportProjectsSection waiting={projectsWait} />
     </div>
   )
 }

@@ -4,7 +4,7 @@
 
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useState, useMemo, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { useProjectStore } from '@/shared/state/project-store'
 import { useSettingsStore } from '@/shared/state/settings-store'
@@ -16,7 +16,12 @@ const sectionHeaderClass = 'text-lg font-semibold text-spert-blue mb-4'
 const descriptionClass = 'text-xs text-spert-text-muted dark:text-gray-400'
 const labelClass = 'text-sm font-semibold text-spert-text-secondary dark:text-gray-300'
 
-export function ExportProjectsSection() {
+/**
+ * `waiting`: while the project list waits (restoring, the account loading or unreachable, or this browser's store held),
+ * the waiting body the project tabs show, in place of the list. Then the store's memory is not the list, so "No
+ * projects to export." would present an empty list as the person's (FX6; I11, §9.4).
+ */
+export function ExportProjectsSection({ waiting = null }: { waiting?: ReactNode } = {}) {
   const projects = useProjectStore((state) => state.projects)
   const sprints = useProjectStore((state) => state.sprints)
   const originRef = useProjectStore((state) => state._originRef)
@@ -88,7 +93,9 @@ export function ExportProjectsSection() {
         without affecting unrelated projects.
       </p>
 
-      {projects.length === 0 ? (
+      {waiting !== null ? (
+        waiting
+      ) : projects.length === 0 ? (
         <p className="text-sm text-spert-text-muted dark:text-gray-400 italic">
           No projects to export.
         </p>

@@ -38,7 +38,8 @@ import { AccountDialog } from '@/features/account/components/AccountDialog'
 import { AccountAnnouncer } from '@/features/account/components/AccountAnnouncer'
 import { CandidatesLine, MovedLineNotice, SignOutNotice } from '@/features/account/components/AccountNotices'
 import { CloudLoadingPanel, PROJECT_DATA_TABS, type AccountWait } from './CloudLoadingPanel'
-import { accountLoadOf, awaitsAccount, useAccountStatus } from '@/features/account/lib/session-store'
+import { accountLoadOf, awaitsAccount, browserStoreWaits, useAccountStatus } from '@/features/account/lib/session-store'
+import { useBrowserProjectsUnread } from '@/features/account/lib/persistTarget'
 import { useAuth } from '@/shared/providers/AuthProvider'
 import { setGoHome } from '@/features/account/lib/navigation'
 import { UploadOffer } from '@/features/account/components/UploadDialog'
@@ -84,9 +85,11 @@ export function AppShell({ children }: { children?: ReactNode }) {
   const cloudLoadRetrying = useProjectStore((state) => state.cloudLoadRetrying)
   const cloudLoadError = useProjectStore((state) => state.cloudLoadError)
   const requestCloudLoadRetry = useProjectStore((state) => state.requestCloudLoadRetry)
-  // §9.1, §9.4: the project body waits while restoring, and signed in until the account's first load.
+  // §9.1, §9.4: the project body waits while restoring, and signed in until the account's first load; FX5: signed out,
+  // while the store's memory is not this browser's records (a store held for auth's report), whose writes are dropped.
   const accountLoad = accountLoadOf({ cloudDataLoaded, cloudLoadRetrying, cloudLoadError })
-  const awaitingCloud = awaitsAccount(status, accountLoad)
+  const browserUnread = useBrowserProjectsUnread()
+  const awaitingCloud = awaitsAccount(status, accountLoad) || browserStoreWaits(status, browserUnread)
   const { restoreTimedOut, retryRestore, continueWithoutSigningIn } = useAuth()
   // §9.1 past the 8 s bound, §9.4 while the account's first load fails, else the loading line.
   const wait: AccountWait = status === 'restoring' && restoreTimedOut
@@ -167,18 +170,18 @@ export function AppShell({ children }: { children?: ReactNode }) {
   // the project views' and the capped screens' rows are rendered here, OUTSIDE each tab's ErrorBoundary, so a view
   // that fails keeps its `h1`. Projects renders its own, because its toolbar's state lives in ProjectsTab.
   const tabBody = (): ReactNode => {
+    // The waiting body: the project tabs' body, and Settings' Export Projects in place of its list (FX6, I11, §9.4).
+    const waitBody = awaitingCloud ? (
+      <CloudLoadingPanel
+        wait={wait}
+        onRetryLoad={requestCloudLoadRetry}
+        onRetryRestore={retryRestore}
+        onContinue={() => void continueWithoutSigningIn()}
+      />
+    ) : null
     if (awaitingCloud && PROJECT_DATA_TABS.has(activeTab)) {
       // Contract §7, "Loading": the frame and the heading row render at full geometry; only the body waits.
-      const panel = (
-        <div className="sf-below">
-          <CloudLoadingPanel
-            wait={wait}
-            onRetryLoad={requestCloudLoadRetry}
-            onRetryRestore={retryRestore}
-            onContinue={() => void continueWithoutSigningIn()}
-          />
-        </div>
-      )
+      const panel = <div className="sf-below">{waitBody}</div>
       if (activeTab === 'projects') return <><ProjectsLoadingHeading />{panel}</>
       if (activeTab === 'sprint-history' || activeTab === 'forecast') {
         return <><HeadingRow>{projectViewHeading(activeTab, undefined)}</HeadingRow>{panel}</>
@@ -202,7 +205,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
         )
       }
       case 'settings':
-        return <><HeadingRow>Settings</HeadingRow><div className="sf-below"><ErrorBoundary><SettingsTab /></ErrorBoundary></div></>
+        return <><HeadingRow>Settings</HeadingRow><div className="sf-below"><ErrorBoundary><SettingsTab projectsWait={waitBody} /></ErrorBoundary></div></>
       case 'about':
         // The ® is the brand row's mark (FRAME26 pass 3): small, light and never bold. The About page carries its own
         // 16 px gap below the heading row (`.sf-about`), so it is main's next child, with no `.sf-below` wrapper.

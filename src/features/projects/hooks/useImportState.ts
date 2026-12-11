@@ -11,6 +11,7 @@ import { useSettingsStore } from '@/shared/state/settings-store'
 import { accessFromState, replaceAllBlockedIn, type ProjectAccess } from '@/shared/state/project-access'
 import { archivedImportNotes, buildImportBannerDetails } from '../lib/import-banner'
 import { accountLoadOf, importsReady, useSessionStore } from '@/features/account/lib/session-store'
+import { browserProjectsUnread } from '@/features/account/lib/persistTarget'
 import { validateImportData, type ExportData } from '@/shared/state/import-validation'
 import { MAX_FILE_SIZE } from '@/shared/state/import-limits'
 import { describeImportRefusal } from '@/shared/state/refusal-reasons'
@@ -303,8 +304,9 @@ export function useImportState() {
    * it differently — banner on the file path, NACK on the wire — from one predicate.
    */
   const assertIngestReady = useCallback((): string | null => {
-    // ACCT26 F4: never while restoring; signed in, only once the account's first load has succeeded.
-    if (!importsReady(useSessionStore.getState().status, accountLoadOf(useProjectStore.getState()))) {
+    // ACCT26 F4: never while restoring; signed in, only once the account's first load has succeeded; signed out, only
+    // with this browser's records in memory (FX5).
+    if (!importsReady(useSessionStore.getState().status, accountLoadOf(useProjectStore.getState()), browserProjectsUnread())) {
       return 'Cloud projects are still loading — please try again in a moment.'
     }
     return null
