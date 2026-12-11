@@ -187,7 +187,8 @@ export interface LegacyRecord {
 
 /**
  * Moves a `spert-data` string aside for `uid` (`origin: 'later'`), unless a record of that uid already holds the same
- * bytes. Returns false when storage refused the record: the caller then moves it one project at a time
+ * bytes (with the same settings; any settings when this move carries none: FX22, a decision run again after it kept
+ * only the per-device settings, and a later copy with no settings would hide the record's tile colours). Returns false when storage refused the record: the caller then moves it one project at a time
  * (`moveInChunks`), and if that stops too, leaves `spert-data` as it is.
  *
  * FX21: it never writes over a different record. If `{at}` already holds other content (another store moved for this
@@ -197,7 +198,7 @@ export interface LegacyRecord {
 export function moveAsideForAccount(uid: string, raw: string, origin: LegacyRecord['origin'], now = Date.now(), settingsRaw?: string, live = false): boolean {
   for (const k of lsKeys(legacyPrefix(uid))) {
     const r = lsJSON<LegacyRecord>(k)
-    if (r && r.raw === raw && r.settingsRaw === settingsRaw) return true
+    if (r && r.raw === raw && (r.settingsRaw === settingsRaw || settingsRaw === undefined)) return true
   }
   const rec: LegacyRecord = { origin, at: now, raw, ...(settingsRaw === undefined ? {} : { settingsRaw }), live }
   const value = JSON.stringify(rec)
