@@ -11,12 +11,15 @@
 // area. The user came back signed out, with no error. Every popup error reaches the caller,
 // which shows the account module's `signInErrorMessage` for it (ACCOUNT-CONTRACT §6.3,
 // `features/account/hooks/useSignIn.ts`).
+//
+// No sign-out here (FX1, v0.56.0): Firebase `signOut` is called only by the account module's shared steps
+// (`features/account/lib/sessionSteps.ts`, ACCOUNT-CONTRACT §8 step 5, after the in-memory reset) and by the provider
+// when it ends a restore after "Continue without signing in".
 
 import {
   GoogleAuthProvider,
   OAuthProvider,
   signInWithPopup,
-  signOut as firebaseSignOut,
   type User,
 } from 'firebase/auth'
 import { auth } from './config'
@@ -41,7 +44,3 @@ export async function signInWithMicrosoft(): Promise<User> {
   return result.user
 }
 
-export async function signOut(): Promise<void> {
-  if (!auth) return
-  await firebaseSignOut(auth)
-}
