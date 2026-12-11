@@ -25,10 +25,9 @@ import { useKeyboardShortcuts, type KeyboardShortcut } from './useKeyboardShortc
 import { isModalSurfaceOpen, modalSurfaceProps } from '@/shared/lib/modal-surface'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { KeyboardShortcutsHelp } from '@/shared/components/KeyboardShortcutsHelp'
-import { ConsentModal } from '@/features/auth/components/ConsentModal'
+import { TermsDialog as ConsentModal } from '@/features/account/components/TermsDialog'
 import { ConnectAiConsentModal } from '@/features/connect-ai/components/ConnectAiConsentModal'
 import { ConnectAiPanel } from '@/features/connect-ai/components/ConnectAiPanel'
-import { CloudStorageModal } from '@/features/auth/components/CloudStorageModal'
 import { ProjectDialog } from '@/features/projects/components/ProjectDialog'
 import { ProjectForm } from '@/features/projects/components/ProjectForm'
 import { useState } from 'react'
@@ -116,7 +115,6 @@ describe('useKeyboardShortcuts', () => {
         />
       ),
     },
-    { name: 'the Cloud Storage dialog', el: () => <CloudStorageModal isOpen={false} onClose={vi.fn()} /> },
   ]
   it.each(CLOSED)('$name, closed, leaves no marker and the shortcuts work', ({ el }) => {
     const { spies, shortcuts } = makeShortcuts()

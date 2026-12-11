@@ -10,10 +10,6 @@ import { canDeleteProject, canEditProject, type ProjectAccess } from '@/shared/s
 /** Import preview (T6): why a conflict with a project the user can only view offers only Keep and Copy. */
 export const importViewerNote = (name: string) => `You can only view "${name}", so this file can't update or replace it.`
 
-/** Import preview (T6b): the same, for a project no cloud view for this account contains (V1). */
-export const importNotInCloudNote = (name: string) =>
-  `"${name}" isn't in your cloud account, so this file can't update or replace it.`
-
 /**
  * Import preview (T7): why an editor is not offered Replace on a name conflict.
  * Owner-approved wording (William, A-01 R1, 2026-12-05). Change it only with the owner.
@@ -22,19 +18,15 @@ export const importEditorReplaceNote = (name: string) =>
   `Replace isn't offered: only the owner of "${name}" can replace it with a different project that has the same name.`
 
 // Read-only projects (Brief 39 PR B): a project the user can only view
-// (`viewer`), or one no cloud view for this account contains (`not-in-cloud`,
-// V1). Every control that would change it stays in place, disabled, and says
+// (`viewer`). ACCT26 removed `not-in-cloud` and its texts. Every control that would change it stays in place, disabled, and says
 // why; nothing is hidden but Share.
 
 /** The banner at the top of Sprint History and Forecast (T1, T1b). Neither names Clone (V7). */
 export const VIEW_ONLY_BANNER =
   'View only — this project is shared with you as a viewer. You can run forecasts, export and copy charts. To change it, ask its owner for edit access.'
-export const NOT_IN_CLOUD_BANNER =
-  'Not in your cloud account — this project is view only. It may have been unshared from you or deleted, or made while you were signed out. You can still export it. It leaves this list when your projects next update.'
 
 /** Why a control that would change the project is disabled (T2, T2b): its tooltip and its description. */
 export const VIEW_ONLY_REASON = 'View only — this project is shared with you as a viewer.'
-export const NOT_IN_CLOUD_REASON = "View only — this project isn't in your cloud account."
 
 /**
  * Why Delete project is disabled for an editor or a viewer (T3). Since v0.54.12 a member's tile
@@ -46,11 +38,6 @@ export const OWNER_ONLY_DELETE_REASON = "Only the project's owner can delete it.
 
 /** The badge beside the project's name in the Projects list (T4, T4b). */
 export const VIEW_ONLY_BADGE = 'View only'
-export const NOT_IN_CLOUD_BADGE = 'Not in cloud'
-
-/** The Projects tab's note while its list holds a project no cloud view for this account contains (T4c, V6). */
-export const NOT_IN_CLOUD_LIST_NOTE =
-  'Projects marked "Not in cloud" aren\'t in your cloud account and are view only. Export any you want to keep: they leave this list when your projects next update — adding, copying or importing a project counts.'
 
 /** Sprint History's sprint settings, beside the locked cadence and first sprint date (T5). */
 export const VIEW_ONLY_LOCK_NOTE = '(View only)'
@@ -78,23 +65,23 @@ export const PROJECT_LEFT_VIEW_TEXT = (name: string) =>
 /** Why the user may not change this project; null when they may (owner, editor, local mode). */
 export function accessReason(access: ProjectAccess): string | null {
   if (canEditProject(access)) return null
-  return access === 'not-in-cloud' ? NOT_IN_CLOUD_REASON : VIEW_ONLY_REASON
+  return VIEW_ONLY_REASON
 }
 
 /** Why the user may not delete this project; null for its owner (and in local mode). */
 export function deleteReason(access: ProjectAccess): string | null {
   if (canDeleteProject(access)) return null
-  return access === 'not-in-cloud' ? NOT_IN_CLOUD_REASON : OWNER_ONLY_DELETE_REASON
+  return OWNER_ONLY_DELETE_REASON
 }
 
 /** The read-only banner for this project; null when it is not read only. */
 export function accessBanner(access: ProjectAccess): string | null {
   if (canEditProject(access)) return null
-  return access === 'not-in-cloud' ? NOT_IN_CLOUD_BANNER : VIEW_ONLY_BANNER
+  return VIEW_ONLY_BANNER
 }
 
 /** The Projects list's badge for this project; null when it is not read only. */
 export function accessBadge(access: ProjectAccess): string | null {
   if (canEditProject(access)) return null
-  return access === 'not-in-cloud' ? NOT_IN_CLOUD_BADGE : VIEW_ONLY_BADGE
+  return VIEW_ONLY_BADGE
 }

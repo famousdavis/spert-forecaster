@@ -74,6 +74,8 @@ describe('SETTINGS_MERGE_FIELDS', () => {
       'autoRecalculate', 'trialCount', 'defaultChartFontSize',
       'defaultCustomPercentile', 'defaultCustomPercentile2',
       'defaultResultsPercentiles', 'distributionsEnabled',
+      // ACCT26: Export Attribution is the account's while signed in, saved with the seven.
+      'exportName', 'exportId',
     ]))
   })
 })

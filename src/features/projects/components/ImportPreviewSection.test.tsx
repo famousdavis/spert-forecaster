@@ -45,7 +45,7 @@ interface Setup {
   mode?: 'merge' | 'replace-all'
   applying?: boolean
   existingSprints?: Sprint[]
-  accessOf?: (projectId: string) => 'owner' | 'editor' | 'viewer' | 'not-in-cloud'
+  accessOf?: (projectId: string) => 'owner' | 'editor' | 'viewer'
   replaceAllBlocked?: boolean
   onModeChange?: (m: 'merge' | 'replace-all') => void
   onDecisionChange?: (id: string, a: ConflictAction) => void
@@ -493,7 +493,7 @@ describe('ImportPreviewSection — the update option', () => {
       expect(document.getElementById(`t-conflict-${P_ID}-update-reason`)).toBeNull()
     })
 
-    it.each(['viewer', 'not-in-cloud'] as const)('T5: a %s project, shared sprint plus a local one: its access note, and no reason', (access) => {
+    it.each(['viewer'] as const)('T5: a %s project, shared sprint plus a local one: its access note, and no reason', (access) => {
       renderSection({
         imported: storyMapImport([sprintFor('sp-1')]),
         conflicts: [nameConflict],
@@ -569,7 +569,6 @@ describe('Brief 39 — role notes and Replace all', () => {
 
   it.each([
     ['viewer', 'You can only view "Shared", so this file can\'t update or replace it.'], // known-bad: the note dropped
-    ['not-in-cloud', '"Shared" isn\'t in your cloud account, so this file can\'t update or replace it.'],
   ] as const)('an ID conflict with a %s project offers Keep and Copy only, with its note', (access, note) => {
     renderSection({ imported: projectExport([incoming]), conflicts: [idConflict], decisions: new Map([['e1', 'skip']]), accessOf: () => access })
     expect(radios()).toEqual(['Keep existing, ignore imported', 'Add as a copy'])

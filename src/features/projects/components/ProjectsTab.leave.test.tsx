@@ -29,7 +29,7 @@ import { toast } from 'sonner'
 import { ProjectsTab } from './ProjectsTab'
 import { useImportState } from '../hooks/useImportState'
 import { useProjectStore } from '@/shared/state/project-store'
-import { useStorageModeStore } from '@/shared/state/storage-mode-store'
+import { useSessionStore } from '@/features/account/lib/session-store'
 import { canLeaveProject, roleFromDoc, type ProjectAccess } from '@/shared/state/project-access'
 import type { Project } from '@/shared/types'
 
@@ -37,10 +37,10 @@ const T = '2026-01-01T00:00:00.000Z'
 const project = (id: string, name: string): Project => ({ id, name, unitOfMeasure: 'pts', createdAt: T, updatedAt: T }) as Project
 
 const FIVE = [project('o', 'Own'), project('e', 'Edit'), project('v', 'View'), project('n', 'Gone'), project('u', 'New')]
-const FIVE_ROLES: Record<string, ProjectAccess> = { o: 'owner', e: 'editor', v: 'viewer', n: 'not-in-cloud' } // u: no entry
+const FIVE_ROLES: Record<string, ProjectAccess> = { o: 'owner', e: 'editor', v: 'viewer' } // u: no entry
 
 function renderTab(opts: { loaded?: boolean; mode?: 'cloud' | 'local' } = {}) {
-  useStorageModeStore.setState({ mode: opts.mode ?? 'cloud' })
+  useSessionStore.setState({ status: (opts.mode ?? 'cloud') === 'cloud' ? 'signedIn' : 'signedOut', uid: 'u1' })
   useProjectStore.setState({ projects: FIVE, sprints: [], cloudDataLoaded: opts.loaded ?? true, projectRoles: FIVE_ROLES, viewingProjectId: 'e' })
   function Harness() {
     return <ProjectsTab onLoadSample={vi.fn()} importState={useImportState()} />
@@ -62,7 +62,7 @@ afterEach(() => {
   vi.mocked(toast.success).mockClear()
   vi.mocked(toast.error).mockClear()
   useProjectStore.setState({ projects: [], projectRoles: {}, cloudDataLoaded: false, viewingProjectId: null })
-  useStorageModeStore.setState({ mode: 'local' })
+  useSessionStore.setState({ status: 'signedOut', uid: null })
 })
 
 describe('the gate', () => {
@@ -92,7 +92,6 @@ describe('the gate', () => {
     expect(canLeaveProject(roleFromDoc({ owner: 'B', members: { B: 'editor' } }, 'B'))).toBe(false)
     expect(canLeaveProject(roleFromDoc({ owner: 'A', members: { B: 'editor' } }, 'B'))).toBe(true)
     expect(canLeaveProject(roleFromDoc({ owner: 'A', members: { B: 'viewer' } }, 'B'))).toBe(true)
-    expect(canLeaveProject('not-in-cloud')).toBe(false)
     expect(canLeaveProject(undefined)).toBe(false)
   })
 })

@@ -7,7 +7,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { useProjectStore } from './project-store'
-import { useStorageModeStore } from './storage-mode-store'
+import { useSessionStore } from '@/features/account/lib/session-store'
 import {
   roleFromDoc,
   resolveAccess,
@@ -27,7 +27,7 @@ type Seed = ProjectAccess | 'unknown' | 'local' | 'loading'
 function seedStore(seed: Seed) {
   const entry: ProjectAccess | undefined =
     seed === 'unknown' ? undefined : seed === 'local' || seed === 'loading' ? 'viewer' : seed
-  useStorageModeStore.setState({ mode: seed === 'local' ? 'local' : 'cloud' })
+  useSessionStore.setState({ status: (seed === 'local' ? 'local' : 'cloud') === 'cloud' ? 'signedIn' : 'signedOut', uid: 'u1' })
   useProjectStore.setState({
     projects: [{ id: 'p', name: 'P', unitOfMeasure: 'pts', createdAt: TS, updatedAt: TS, productivityAdjustments: [], milestones: [] }],
     sprints: [{ id: 'p-s1', projectId: 'p', sprintNumber: 1, sprintStartDate: '2026-01-05', sprintFinishDate: '2026-01-16', doneValue: 10, includedInForecast: true, createdAt: TS, updatedAt: TS }],
@@ -45,7 +45,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.restoreAllMocks()
-  useStorageModeStore.setState({ mode: 'local' })
+  useSessionStore.setState({ status: 'signedOut', uid: null })
   useProjectStore.setState({ projects: [], sprints: [], projectRoles: {}, cloudDataLoaded: false, cloudAccountId: '' } as never)
 })
 
@@ -68,16 +68,15 @@ describe('resolveAccess', () => {
     ['cloud', true, 'owner', 'owner'],
     ['cloud', true, 'editor', 'editor'],
     ['cloud', true, 'viewer', 'viewer'],
-    ['cloud', true, 'not-in-cloud', 'not-in-cloud'], // V1; known-bad: not-in-cloud resolved as owner
     ['cloud', true, undefined, 'owner'], // known-bad: absent → read-only locks a project being created here
   ] as const)('mode %s, loaded %s, entry %s → %s', (mode, cloudDataLoaded, entry, access) => {
-    expect(resolveAccess({ mode, cloudDataLoaded, entry })).toBe(access)
+    expect(resolveAccess({ signedIn: mode === 'cloud', cloudDataLoaded, entry })).toBe(access)
   })
   it('permissions per access: edit, delete, blocks Replace all', () => {
-    const all: ProjectAccess[] = ['owner', 'editor', 'viewer', 'not-in-cloud']
-    expect(all.map(canEditProject)).toEqual([true, true, false, false])
-    expect(all.map(canDeleteProject)).toEqual([true, false, false, false])
-    expect(all.map(blocksReplaceAll)).toEqual([false, true, true, false])
+    const all: ProjectAccess[] = ['owner', 'editor', 'viewer']
+    expect(all.map(canEditProject)).toEqual([true, true, false])
+    expect(all.map(canDeleteProject)).toEqual([true, false, false])
+    expect(all.map(blocksReplaceAll)).toEqual([false, true, true])
   })
 })
 
@@ -86,11 +85,9 @@ describe('availableActions takes the access to the EXISTING project (one predica
     ['id', 'owner', ['skip', 'copy', 'replace']],
     ['id', 'editor', ['skip', 'copy', 'replace']],
     ['id', 'viewer', ['skip', 'copy']], // known-bad: the viewer filter dropped
-    ['id', 'not-in-cloud', ['skip', 'copy']], // V1
     ['name', 'owner', ['skip', 'copy', 'replace']],
     ['name', 'editor', ['skip', 'copy']], // known-bad: name-conflict replace offered to editors
     ['name', 'viewer', ['skip', 'copy']],
-    ['name', 'not-in-cloud', ['skip', 'copy']],
   ] as const)('%s conflict, %s → %j', (type, access, actions) => {
     expect(availableActions(type, 'spert-forecaster-project-export', false, true, access)).toEqual(actions)
   })
@@ -150,7 +147,6 @@ describe('an import names its whole cloud footprint, and nothing else (known-bad
   })
   it.each([
     ['viewer', 'p', 'replace'], // known-bad: the role filter in the preview only, not the write-time veto
-    ['not-in-cloud', 'p', 'replace'],
     ['editor', 'win', 'replace'], // a name-conflict replace overwrites the original in place: owner only (A-01 R1)
   ] as const)('a crafted %s %s → %s is refused at write time, reason access-changed: no change, no event', (seed, id, action) => {
     seedStore(seed)
@@ -168,7 +164,6 @@ describe('Replace all (known-bad: no refusal → refused deletes and shared proj
     ['viewer', true],
     ['editor', true],
     ['owner', false],
-    ['not-in-cloud', false], // no delete is sent for it, so it does not block
     ['unknown', false],
     ['local', false],
   ] as const)('holding a %s project → refused %s', (seed, refused) => {

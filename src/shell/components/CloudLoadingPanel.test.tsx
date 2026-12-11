@@ -2,112 +2,103 @@
 // Licensed under the GNU General Public License v3.0.
 // See LICENSE file in the project root for full license text.
 
-// Brief 40: what the user sees while the first cloud load is outstanding, in
-// the owner-approved wording, and AppShell's wiring of it.
+// What the project tabs show while the account restores or loads (ACCT26 §9.1, §9.4; the loading line is Brief 40's
+// owner-approved wording), and AppShell's wiring of it.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { CloudLoadingPanel, PROJECT_DATA_TABS, awaitsFirstCloudLoad, errorReason } from './CloudLoadingPanel'
+import { CloudLoadingPanel, PROJECT_DATA_TABS } from './CloudLoadingPanel'
+import { awaitsAccount } from '@/features/account/lib/session-store'
 
 afterEach(() => cleanup())
 
-const base = { mode: 'cloud' as const, authLoading: false, signedIn: true, cloudDataLoaded: false }
-
-describe('U-P1 awaitsFirstCloudLoad (known-bad: no gate)', () => {
-  it('waits in cloud mode until the first load has succeeded', () => {
-    expect(awaitsFirstCloudLoad(base)).toBe(true)
-    expect(awaitsFirstCloudLoad({ ...base, cloudDataLoaded: true })).toBe(false)
+describe('U-P1 awaitsAccount (ACCT26; known-bad: no gate)', () => {
+  it('waits signed in until the account\'s first load has succeeded, and while it is unreachable', () => {
+    expect(awaitsAccount('signedIn', 'loading')).toBe(true)
+    expect(awaitsAccount('signedIn', 'unreachable')).toBe(true)
+    expect(awaitsAccount('signedIn', 'ready')).toBe(false)
   })
-  it('waits while auth is still resolving in cloud mode', () => {
-    expect(awaitsFirstCloudLoad({ ...base, authLoading: true, signedIn: false })).toBe(true)
+  it('waits while restoring', () => {
+    expect(awaitsAccount('restoring', 'loading')).toBe(true)
   })
-  it('never waits in local mode, or when signed out with auth resolved', () => {
-    expect(awaitsFirstCloudLoad({ ...base, mode: 'local' })).toBe(false)
-    expect(awaitsFirstCloudLoad({ ...base, mode: 'local', authLoading: true })).toBe(false)
-    expect(awaitsFirstCloudLoad({ ...base, signedIn: false })).toBe(false)
+  it('never waits signed out', () => {
+    expect(awaitsAccount('signedOut', 'loading')).toBe(false)
   })
   it('gates the three project tabs and leaves Settings and About usable', () => {
     expect([...PROJECT_DATA_TABS].sort()).toEqual(['forecast', 'projects', 'sprint-history'])
   })
 })
 
-const handlers = () => ({ onTryAgain: vi.fn(), onExportBackup: vi.fn() })
-const message = () => screen.getByTestId('cloud-load-message').textContent
+const handlers = () => ({ onRetryLoad: vi.fn(), onRetryRestore: vi.fn(), onContinue: vi.fn() })
 const buttons = () => screen.queryAllByRole('button').map((b) => b.textContent)
 
-describe('U-P2 the panel texts, exactly (known-bad: any change to an approved text)', () => {
-  it('T1 loading: one line, no buttons, as a polite status', () => {
-    render(<CloudLoadingPanel retrying={false} error={null} {...handlers()} />)
+describe('U-P2 the waiting body (ACCT26: §9.1, §9.4, the frame\'s loading state)', () => {
+  it('loading: the one approved line (Brief 40), no buttons, as a polite status', () => {
+    render(<CloudLoadingPanel wait="loading" {...handlers()} />)
     expect(screen.getByRole('status').getAttribute('aria-live')).toBe('polite')
-    expect(message()).toBe('Loading your projects from the cloud…')
+    expect(screen.getByTestId('cloud-load-message').textContent).toBe('Loading your projects from the cloud…')
     expect(buttons()).toEqual([])
   })
 
-  it('T2 waiting (a transient failure): Try again and Export a backup', () => {
-    render(<CloudLoadingPanel retrying error={null} {...handlers()} />)
-    expect(message()).toBe(
-      'Waiting for the cloud. Your projects will appear here once the connection is back; you can keep this tab open.',
-    )
-    expect(buttons()).toEqual(['Try again', 'Export a backup'])
-  })
-
-  it('T3 + T3a error, refused: no sign-out advice, the contact line, and the same two buttons', () => {
-    render(<CloudLoadingPanel retrying={false} error={{ code: 'permission-denied' }} {...handlers()} />)
-    expect(message()).toBe(
-      "Your projects couldn't be loaded from the cloud. The cloud refused this account's request. Your projects in the cloud are not affected. If this keeps happening, tell us through the contact form at spertsuite.com/contact.",
-    )
-    expect(screen.getByRole('link', { name: 'spertsuite.com/contact' }).getAttribute('href')).toBe('https://spertsuite.com/contact')
-    expect(buttons()).toEqual(['Try again', 'Export a backup'])
-  })
-
-  it('T3 + T3b error, anything else: the code in brackets; the error wins over retrying', () => {
-    render(<CloudLoadingPanel retrying error={{ code: 'TypeError' }} {...handlers()} />)
-    expect(message()).toBe(
-      "Your projects couldn't be loaded from the cloud. Something went wrong while reading them (TypeError). Your projects in the cloud are not affected. If this keeps happening, tell us through the contact form at spertsuite.com/contact.",
-    )
-  })
-
-  it('T3a covers unauthenticated too', () => {
-    expect(errorReason('unauthenticated')).toBe("The cloud refused this account's request.")
-    expect(errorReason('unknown')).toBe('Something went wrong while reading them (unknown).')
-  })
-})
-
-describe('the panel buttons', () => {
-  it('Try again and Export a backup call their handlers', () => {
+  it('timeout (§9.1): the module\'s words; Try again restarts the wait, Continue without signing in continues', () => {
     const h = handlers()
-    render(<CloudLoadingPanel retrying={false} error={{ code: 'permission-denied' }} {...h} />)
+    render(<CloudLoadingPanel wait="timeout" {...h} />)
+    expect(screen.getByRole('alert').textContent).toBe("Couldn't check your sign-in.Try againContinue without signing in")
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Export a backup' }))
-    expect(h.onTryAgain).toHaveBeenCalledTimes(1)
-    expect(h.onExportBackup).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Continue without signing in' }))
+    expect([h.onRetryRestore.mock.calls.length, h.onContinue.mock.calls.length, h.onRetryLoad.mock.calls.length]).toEqual([1, 1, 0])
+  })
+
+  it('unreachable (§9.4): the module\'s words with the inline mark, and Try again wakes the retry at once', () => {
+    const h = handlers()
+    render(<CloudLoadingPanel wait="unreachable" {...h} />)
+    const alert = screen.getByRole('alert')
+    expect(alert.querySelector('p')!.textContent).toBe("Couldn't reach your account. SPERT® Forecaster will keep trying.")
+    expect([...alert.querySelectorAll('span')].map((m) => [m.textContent, m.className])).toEqual([['®', 'sf-mark sf-mark--inline']])
+    expect(buttons()).toEqual(['Try again'])
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect([h.onRetryLoad.mock.calls.length, h.onRetryRestore.mock.calls.length]).toEqual([1, 0])
   })
 })
 
 describe('U-P3 AppShell wiring (structural; known-bad: the panel unwired)', () => {
   const SOURCE = readFileSync(join(import.meta.dirname, 'AppShell.tsx'), 'utf8')
   // Anchored to whole lines (v0.50.2): unanchored, `{false && awaitingCloud && …}`,
-  // `{!awaitingCloud && …}` and `const awaitingCloud = false && awaitsFirstCloudLoad(…)` all passed.
+  // `{!awaitingCloud && …}` and `const awaitingCloud = false && awaitsFirstCloudLoad(…)` (now `awaitsAccount`) all passed.
   it('renders the panel instead of a project tab while the first load is outstanding', () => {
-    expect(SOURCE).toMatch(/^\s*const awaitingCloud = awaitsFirstCloudLoad\(\{ mode, authLoading, signedIn: !!user, cloudDataLoaded \}\)$/m)
+    expect(SOURCE).toMatch(/^\s*const accountLoad = accountLoadOf\(\{ cloudDataLoaded, cloudLoadRetrying, cloudLoadError \}\)$/m)
+    // FX5: signed out, the body waits too while the store's memory is not this browser's records.
+    expect(SOURCE).toMatch(/^\s*const browserUnread = useBrowserProjectsUnread\(\)$/m)
+    expect(SOURCE).toMatch(/^\s*const awaitingCloud = awaitsAccount\(status, accountLoad\) \|\| browserStoreWaits\(status, browserUnread\)$/m)
     // v0.52.0: the frame keeps the heading row above the panel, so the gate is an `if` around the panel's body, and
-    // the tabs' own bodies come only after it (the `switch`).
+    // the tabs' own bodies come only after it (the `switch`). FX6: the panel is built once (`waitBody`), only while
+    // the body waits (FX17: or Settings' account-held sections do), and the gate's panel is that body.
+    expect(SOURCE).toMatch(/^\s*const waitBody = awaitingCloud \|\| settingsHeld \? \($/m)
     expect(SOURCE).toMatch(/^\s*if \(awaitingCloud && PROJECT_DATA_TABS\.has\(activeTab\)\) \{$/m)
+    const built = SOURCE.search(/^\s*const waitBody = awaitingCloud \|\| settingsHeld \? \($/m)
+    const element = SOURCE.indexOf('<CloudLoadingPanel', built)
     const gate = SOURCE.search(/^\s*if \(awaitingCloud && PROJECT_DATA_TABS\.has\(activeTab\)\) \{$/m)
-    const panel = SOURCE.indexOf('<CloudLoadingPanel', gate)
+    const panel = SOURCE.indexOf('const panel = <div className="sf-below">{waitBody}</div>', gate)
     const tabs = SOURCE.indexOf('switch (activeTab)', gate)
-    expect([gate > -1, panel > gate, tabs > panel]).toEqual([true, true, true])
+    expect([built > -1, element > built, gate > element, panel > gate, tabs > panel]).toEqual([true, true, true, true, true])
   })
-  it('hands the panel the store\'s failure state, Try again and the shared export', () => {
+  it('FX6, FX17: Settings gets the same waiting body for Export Projects and for its account-held sections', () => {
+    expect(SOURCE).toContain('<SettingsTab projectsWait={awaitingCloud ? waitBody : null} settingsWait={settingsHeld ? waitBody : null} />')
+    expect(SOURCE).toMatch(/^\s*const settingsHeld = useBrowserSettingsHeld\(\)$/m)
+  })
+  it('hands the panel the wait state, the load retry, the restore retry and Continue without signing in', () => {
     const panel = SOURCE.slice(SOURCE.indexOf('<CloudLoadingPanel'), SOURCE.indexOf('/>', SOURCE.indexOf('<CloudLoadingPanel')))
-    expect(panel).toContain('retrying={cloudLoadRetrying}')
-    expect(panel).toContain('error={cloudLoadError}')
-    expect(panel).toContain('onTryAgain={requestCloudLoadRetry}')
-    expect(panel).toContain('onExportBackup={exportWorkspaceBackup}')
+    expect(panel).toContain('wait={wait}')
+    expect(panel).toContain('onRetryLoad={requestCloudLoadRetry}')
+    expect(panel).toContain('onRetryRestore={retryRestore}')
+    expect(panel).toContain('onContinue={() => void continueWithoutSigningIn()}')
+    // The timeout only while restoring; unreachable only signed in (structural, whole lines).
+    expect(SOURCE).toMatch(/^\s*const wait: AccountWait = status === 'restoring' && restoreTimedOut$/m)
+    expect(SOURCE).toMatch(/^\s*: status === 'signedIn' && accountLoad === 'unreachable' \? 'unreachable' : 'loading'$/m)
   })
   it('CONTROL — the source was read, and a false claim fails', () => {
     expect(SOURCE.length).toBeGreaterThan(1000)
-    expect(SOURCE).not.toMatch(/awaitsFirstCloudLoad\(\{ mode: 'local'/)
+    expect(SOURCE).not.toMatch(/awaitsAccount\('signedOut'/)
   })
 })

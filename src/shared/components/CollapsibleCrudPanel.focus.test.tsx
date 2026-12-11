@@ -11,14 +11,14 @@ import { render, screen, fireEvent, cleanup, within } from '@testing-library/rea
 import { Milestones } from '@/features/forecast/components/Milestones'
 import { ProductivityAdjustments } from '@/features/forecast/components/ProductivityAdjustments'
 import { useProjectStore } from '@/shared/state/project-store'
-import { useStorageModeStore } from '@/shared/state/storage-mode-store'
+import { useSessionStore } from '@/features/account/lib/session-store'
 
 const T = '2026-01-01T00:00:00.000Z'
 const REAL = useProjectStore.getState()
 
 /** Milestones M1…Mn; adjustments A1 (March), A2 (January), A3 (February): the list sorts them by date. */
 function seed(milestones: number, adjustments = 0): void {
-  useStorageModeStore.setState({ mode: 'local' })
+  useSessionStore.setState({ status: 'signedOut', uid: null })
   const starts = ['2026-03-02', '2026-01-05', '2026-02-02']
   useProjectStore.setState({
     projects: [{

@@ -3,8 +3,9 @@
 // See LICENSE file in the project root for full license text.
 
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
-import { storage } from './storage'
+import { persist, type PersistStorage } from 'zustand/middleware'
+import { settingsStorage } from '@/features/account/lib/persistTarget'
+import { accountHeldEditable, browserSettingsWaitNow } from '@/features/account/lib/accountHeld'
 import { type ChartFontSize, DEFAULT_CHART_FONT_SIZE, type DistributionType } from '@/shared/types/burn-up'
 import { DEFAULT_TRIAL_COUNT, DEFAULT_SELECTED_PERCENTILES, SELECTABLE_PERCENTILES } from '@/features/forecast/constants'
 import { syncBus } from '@/shared/firebase/sync-bus'
@@ -47,11 +48,11 @@ interface SettingsState {
   // Bootstrap inclusion is also gated per-project at render time on ≥5 sprints of history.
   distributionsEnabled: DistributionType[]
 
-  // Export attribution
+  // Export attribution: the account's while signed in (ACCT26), saved with the seven fields above.
   exportName: string
   exportId: string
 
-  // Notifications (local-only)
+  // Notifications (this device's, whatever the session)
   suppressLocalStorageWarning: boolean
 
   // This person's tile colours and archived projects (v0.50.0), keyed by project id.
@@ -97,6 +98,8 @@ interface SettingsState {
     defaultCustomPercentile2: number
     defaultResultsPercentiles: number[]
     distributionsEnabled: DistributionType[]
+    exportName?: string
+    exportId?: string
     projectPrefs: ProjectPrefs
   }) => void
 }
@@ -106,6 +109,14 @@ function emitSettingsSave(isCloudUpdate: boolean): void {
     syncBus.emit({ type: 'settings:save' })
   }
 }
+
+/**
+ * ACCT26 (BUILD-SPEC §7): every setter of an account-held setting refuses — no change, nothing sent — while those
+ * settings are not editable (restoring, or signed in before the account's settings have been read), and, signed out,
+ * while this browser's settings are held (FX17: the router would keep only the per-device fields). The per-device
+ * setting is never refused.
+ */
+const held = (): boolean => accountHeldEditable() && !browserSettingsWaitNow()
 
 /** The fields of `before` and `after` that differ. */
 function changedFields(before: ProjectPref, after: ProjectPref): ProjectPrefField[] {
@@ -144,6 +155,7 @@ export const useSettingsStore = create<SettingsState>()(
     (set, get) => {
       /** Sets these entries and emits the pairs that changed. False when refused (the bound). */
       const applyEntries = (entries: [string, ProjectPref][]): boolean => {
+        if (!held()) return false
         const next = withEntries(get().projectPrefs, entries)
         if (!next) return false
         if (next.changes.length === 0) return true
@@ -182,26 +194,32 @@ export const useSettingsStore = create<SettingsState>()(
 
       // Actions — each emits to sync bus for cloud persistence
       setAutoRecalculate: (value) => {
+        if (!held()) return
         set({ autoRecalculate: value })
         emitSettingsSave(get()._isCloudUpdate)
       },
       setTrialCount: (value) => {
+        if (!held()) return
         set({ trialCount: value })
         emitSettingsSave(get()._isCloudUpdate)
       },
       setDefaultChartFontSize: (value) => {
+        if (!held()) return
         set({ defaultChartFontSize: value })
         emitSettingsSave(get()._isCloudUpdate)
       },
       setDefaultCustomPercentile: (value) => {
+        if (!held()) return
         set({ defaultCustomPercentile: Math.max(1, Math.min(99, Math.round(value))) })
         emitSettingsSave(get()._isCloudUpdate)
       },
       setDefaultCustomPercentile2: (value) => {
+        if (!held()) return
         set({ defaultCustomPercentile2: Math.max(1, Math.min(99, Math.round(value))) })
         emitSettingsSave(get()._isCloudUpdate)
       },
       setDefaultResultsPercentiles: (value) => {
+        if (!held()) return
         set({
           defaultResultsPercentiles: value
             .filter((p) => (SELECTABLE_PERCENTILES as readonly number[]).includes(p))
@@ -212,13 +230,22 @@ export const useSettingsStore = create<SettingsState>()(
       setDistributionsEnabled: (value) => {
         // Validation: must have at least one. Reject empty arrays silently — callers
         // (e.g., Settings checkbox UI) should block last-uncheck before reaching here.
-        if (value.length === 0) return
+        if (value.length === 0 || !held()) return
         set({ distributionsEnabled: value })
         emitSettingsSave(get()._isCloudUpdate)
       },
-      // Export attribution and notifications are local-only — no sync bus emission
-      setExportName: (value) => set({ exportName: value }),
-      setExportId: (value) => set({ exportId: value }),
+      // Export attribution: signed in, saved to the account with the seven fields (ACCT26); signed out, nobody listens
+      // and the browser record keeps it. The local-storage caution is this device's: never sent.
+      setExportName: (value) => {
+        if (!held()) return
+        set({ exportName: value })
+        emitSettingsSave(get()._isCloudUpdate)
+      },
+      setExportId: (value) => {
+        if (!held()) return
+        set({ exportId: value })
+        emitSettingsSave(get()._isCloudUpdate)
+      },
       setSuppressLocalStorageWarning: (value) => set({ suppressLocalStorageWarning: value }),
 
       // Tile colour and archive. Each change is its own sync event, carrying the (id, field)
@@ -274,18 +301,9 @@ export const useSettingsStore = create<SettingsState>()(
         const stored = persisted && typeof persisted === 'object' ? (persisted as Partial<SettingsState>) : {}
         return { ...current, ...stored, projectPrefs: sanitizeProjectPrefs(stored.projectPrefs) }
       },
-      storage: {
-        getItem: (name) => {
-          const str = storage.getItem(name)
-          return str ? JSON.parse(str) : null
-        },
-        setItem: (name, value) => {
-          storage.setItem(name, JSON.stringify(value))
-        },
-        removeItem: (name) => {
-          storage.removeItem(name)
-        },
-      },
+      // ACCT26 (v0.56.0): routed by the session. Signed out, the browser's settings; restoring and signed in, only the
+      // per-device fields reach the browser record (persistTarget.ts, BUILD-SPEC §3).
+      storage: settingsStorage as unknown as PersistStorage<SettingsState>,
     }
   )
 )

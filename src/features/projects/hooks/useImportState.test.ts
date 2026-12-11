@@ -5,17 +5,14 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 
-// Mock getStorageMode to control fast-path suppression behavior.
-const hoisted = vi.hoisted(() => ({ mode: 'local' as 'local' | 'cloud' }))
-vi.mock('@/shared/state/storage', async () => {
-  const actual = await vi.importActual<typeof import('@/shared/state/storage')>(
-    '@/shared/state/storage',
-  )
-  return {
-    ...actual,
-    getStorageMode: () => hoisted.mode,
-  }
-})
+// ACCT26: the session (not a storage mode) controls fast-path suppression. `hoisted.mode = 'cloud'` below reads as
+// "signed in", 'local' as "signed out".
+import { useSessionStore as sessionStore } from '@/features/account/lib/session-store'
+const hoisted = {
+  set mode(m: 'local' | 'cloud') {
+    sessionStore.setState(m === 'cloud' ? { status: 'signedIn', uid: 'u1' } : { status: 'signedOut', uid: null })
+  },
+}
 
 import { useImportState } from './useImportState'
 import { useProjectStore } from '@/shared/state/project-store'
@@ -345,25 +342,10 @@ describe('useImportState — banner built from store action outcome (C28)', () =
 // ---------------------------------------------------------------------------
 
 describe('useImportState — storage-mode guard behavior (C29)', () => {
-  // The guard suppresses fast paths when getStorageMode() === 'cloud'.
-  // We can't directly trigger handleFileChange's internal getStorageMode
+  // The guard suppresses fast paths while signed in (ACCT26; before, getStorageMode() === 'cloud').
+  // We can't directly trigger handleFileChange's internal session
   // check without a FileReader — but we CAN verify the underlying primitives
   // (current mode reflects mock, fast-path eligibility predicates).
-
-  it('mock getStorageMode reflects "cloud" when hoisted.mode is cloud', () => {
-    hoisted.mode = 'cloud'
-    // Re-import to verify the mock is wired.
-    import('@/shared/state/storage').then((mod) => {
-      expect(mod.getStorageMode()).toBe('cloud')
-    })
-  })
-
-  it('mock getStorageMode reflects "local" when hoisted.mode is local', () => {
-    hoisted.mode = 'local'
-    import('@/shared/state/storage').then((mod) => {
-      expect(mod.getStorageMode()).toBe('local')
-    })
-  })
 
   it('legacy import into empty workspace in LOCAL mode applies via importDataAndSelectFirst (fast path 2)', async () => {
     hoisted.mode = 'local'
@@ -799,8 +781,8 @@ describe('Brief 39 (F5) — a role drop while the preview is open', () => {
   } as unknown as ParsedImportData
   const conflicts: ImportConflict[] = [{ type: 'id', incomingProject: incoming.projects[0], existingProject: p }]
   beforeEach(async () => {
-    const { useStorageModeStore } = await import('@/shared/state/storage-mode-store')
-    useStorageModeStore.setState({ mode: 'cloud' })
+    const { useSessionStore } = await import('@/features/account/lib/session-store')
+    useSessionStore.setState({ status: 'signedIn', uid: 'u1' })
     useProjectStore.setState({ projects: [p], sprints: [], cloudDataLoaded: true, projectRoles: { e: 'editor' } } as never)
   })
 
@@ -830,12 +812,12 @@ describe('Brief 39 (V9) — a full backup opens on Merge into workspace while Re
   const backup = JSON.stringify({ version: '0.30.0', exportedAt: '2026-05-14', projects: [{ id: 'a', name: 'A', unitOfMeasure: 'pts', createdAt: 't', updatedAt: 't' }], sprints: [] })
   beforeEach(async () => {
     hoisted.mode = 'cloud'
-    const { useStorageModeStore } = await import('@/shared/state/storage-mode-store')
-    useStorageModeStore.setState({ mode: 'cloud' })
+    const { useSessionStore } = await import('@/features/account/lib/session-store')
+    useSessionStore.setState({ status: 'signedIn', uid: 'u1' })
   })
   afterEach(async () => {
-    const { useStorageModeStore } = await import('@/shared/state/storage-mode-store')
-    useStorageModeStore.setState({ mode: 'local' })
+    const { useSessionStore } = await import('@/features/account/lib/session-store')
+    useSessionStore.setState({ status: 'signedOut', uid: null })
     useProjectStore.setState({ projectRoles: {} } as never)
   })
 
@@ -843,7 +825,6 @@ describe('Brief 39 (V9) — a full backup opens on Merge into workspace while Re
     ['viewer', 'merge'], // known-bad K-INITIAL-MODE: the initial mode ignores the block
     ['editor', 'merge'],
     ['owner', 'replace-all'], // control: nothing blocks Replace all
-    ['not-in-cloud', 'replace-all'], // no delete is ever sent for it, so it does not block
   ] as const)('holding a %s project, a full backup opens in %s mode', async (role, mode) => {
     useProjectStore.setState({ projects: [makeProject({ id: 'held', name: 'Held' })], cloudDataLoaded: true, projectRoles: { held: role } } as never)
     const { result } = renderHook(() => useImportState())

@@ -55,7 +55,14 @@ export interface FirestoreSettingsDoc {
   // SETTINGS_MERGE_FIELDS: it is written entry by entry (saveProjectPrefs, uploadProjectPrefs),
   // so an ordinary settings save never touches it. Read through sanitizeProjectPrefs.
   projectPrefs?: ProjectPrefs
-  // exportName/exportId NOT synced (local-only, per-device)
+  // ACCT26 (v0.56.0, contract §3.1, D24 W-Q2, F6): Export Attribution and the project order are the account's while
+  // signed in. Export Attribution is saved with the seven fields above (SETTINGS_MERGE_FIELDS), once the account's
+  // settings have been read; W-Q2 fills an EMPTY one. `projectOrder` is never in SETTINGS_MERGE_FIELDS: it is written
+  // alone, masked, only by the person's reorder (saveProjectOrder) and a ticked move. The settings collection has no
+  // field allowlist.
+  exportName?: string
+  exportId?: string
+  projectOrder?: string[]
   // theme NOT synced (per-device preference)
 }
 
@@ -184,6 +191,11 @@ export type SyncEvent =
    * cloud-loading panel covers every control that emits it until then.
    */
   | { type: 'prefs:save'; changes: { projectId: string; field: ProjectPrefField }[] }
+  /**
+   * ACCT26 (D24 F6): the person reordered the projects. Signed in, the sync writes the shown list to the account's
+   * `projectOrder`, masked to that field. Nothing else sends it: never a settle.
+   */
+  | { type: 'order:save' }
   /**
    * The AI pairing must drop its uploaded snapshot.
    *

@@ -65,16 +65,21 @@ describe('AppShell — crosslink wiring', () => {
       // The brand row is AppHeader since v0.52.0 (the SPERT® Suite frame); it was an inline <header> before.
       '<AppHeader',
       '<TabNavigation',
+      // ACCT26: ACCOUNT-CONTRACT §11.1's order (invitation, first-run, Terms / elsewhere sign-out, caution, moved line,
+      // candidates line); the Connect AI teardown and the export check keep their places relative to those.
       '<InvitationBanner />',
       '<AiTeardownBanner />',
       '<FirstRunBanner />',
+      '<SignOutNotice />',
       '<LocalStorageWarningBanner />',
+      '<MovedLineNotice />',
+      '<CandidatesLine ',
       '<ExportCheckWarning />',
       '<main',
     ].map(at)
     expect(order).toEqual([...order].sort((a, b) => a - b))
     // Each rendered exactly once.
-    for (const banner of ['<InvitationBanner', '<AiTeardownBanner', '<FirstRunBanner', '<LocalStorageWarningBanner', '<ExportCheckWarning']) {
+    for (const banner of ['<InvitationBanner', '<AiTeardownBanner', '<FirstRunBanner', '<SignOutNotice', '<LocalStorageWarningBanner', '<MovedLineNotice', '<CandidatesLine', '<ExportCheckWarning']) {
       expect(SOURCE.split(banner).length - 1, banner).toBe(1)
     }
   })
@@ -130,19 +135,21 @@ describe('AppShell — crosslink wiring', () => {
   })
 })
 
-// v0.50.4 (F6) — a WIRING fact, so structural (see the header). The Cloud Storage window returns
-// focus to the header's account button as it is when the window closes: signing out swaps that
-// button for another element, so the element that opened the window can be gone. The behaviour
-// (focus lands on the live button; with the opener alone it is lost) is CloudStorageModal.focus.test.tsx;
-// UserMenu's ref naming whichever button is shown is UserMenu.test.tsx.
-describe('AppShell — focus when Cloud Storage closes (v0.50.4)', () => {
-  it('UserMenu fills the ref the window reads when it closes', () => {
-    expect(SOURCE).toMatch(/^\s*const userMenuRef = useRef<HTMLButtonElement>\(null\)$/m)
+// v0.50.4 (F6) — a WIRING fact, so structural (see the header). The Account dialog (ACCT26, §5, §8.1) returns focus
+// to the chip as it is when the dialog closes, read at close time. The chip is one button in every state
+// (AccountChip); that its ref names it is the account UI tests'.
+describe('AppShell — focus when the Account dialog closes', () => {
+  it('the chip fills the ref the dialog reads when it closes', () => {
+    expect(SOURCE).toMatch(/^\s*const chipRef = useRef<HTMLButtonElement>\(null\)$/m)
     // v0.52.0: the chip is in the frame's brand row, AppHeader, which hands it both, unchanged.
-    expect(SOURCE).toMatch(/^\s*onOpenAccount=\{\(\) => setCloudModalOpen\(true\)\}$/m)
-    expect(SOURCE).toMatch(/^\s*accountButtonRef=\{userMenuRef\}$/m)
-    expect(HEADER).toMatch(/^\s*<UserMenu buttonRef=\{accountButtonRef\} onRequestOpen=\{onOpenAccount\} \/>$/m)
-    const modal = SOURCE.match(/^\s*<CloudStorageModal$([\s\S]*?)^\s*\/>$/m)?.[1] ?? ''
-    expect(modal).toMatch(/^\s*returnFocusTo=\{\(\) => userMenuRef\.current\}$/m)
+    expect(SOURCE).toMatch(/^\s*onOpenAccount=\{\(\) => setAccountDialogOpen\(true\)\}$/m)
+    expect(SOURCE).toMatch(/^\s*accountButtonRef=\{chipRef\}$/m)
+    expect(HEADER).toMatch(/^\s*<AccountChip buttonRef=\{accountButtonRef\} onOpen=\{onOpenAccount\} \/>$/m)
+    const modal = SOURCE.match(/^\s*<AccountDialog$([\s\S]*?)^\s*\/>$/m)?.[1] ?? ''
+    expect(modal).toMatch(/^\s*returnFocusTo=\{\(\) => chipRef\.current\}$/m)
+  })
+
+  it('the candidates line is on the collection screen only (structural; §11.1 row 7)', () => {
+    expect(SOURCE).toMatch(/^\s*\{onTabsRoute && activeTab === 'projects' && <CandidatesLine accountReady=\{accountLoad === 'ready'\} \/>\}$/m)
   })
 })

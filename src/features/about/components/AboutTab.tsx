@@ -9,11 +9,15 @@ import type { ReactNode } from 'react'
 import { APP_VERSION } from '@/shared/constants'
 import { AI_PRIVACY_URL } from '@/features/connect-ai/constants'
 import { CopyrightYear } from '@/shared/lib/copyright'
+import { aboutHeldText, aboutUntilSignInText, aboutWhenSignedInText } from '@/shared/lib/spert-account'
+import { FC_WORDS } from '@/features/account/lib/words'
+import { Segments } from '@/features/account/components/Segments'
 
 // The suite's About page (FRAME26 pass 3, contract §3 About page and §7 About; stylesheet v4's `.sf-about`). The page's
 // `h1` "About SPERT® Forecaster" is the frame's heading row, rendered by AppShell above this; this element is `main`'s
 // next child and carries its own 16 px gap and 672 px measure. Every word is §7's shared words or the approved words in
-// FRAME26-ABOUT-WORDS.md: change none without William's approval. No utility classes: the frame styles the page.
+// FRAME26-ABOUT-WORDS.md, and "Your data and storage" is ACCOUNT-CONTRACT §11.3's (ACCT26, from the account module):
+// change none without William's approval. No utility classes: the frame styles the page.
 
 const REPO_URL = 'https://github.com/famousdavis/spert-forecaster'
 // This app's Help Center page. Module-local, like TabNavigation's: the tests compare the address as a literal.
@@ -55,7 +59,7 @@ function NewTab({ href, children, sr = ' (opens in a new tab)', className }: {
 
 export function AboutTab() {
   return (
-    <div className="sf-about" data-sf="about">
+    <div className="sf-about" data-sf="about" data-sf-account="1">
       <section>
         <h2>What is SPERT{R} Forecaster?</h2>
         <p>
@@ -128,16 +132,12 @@ export function AboutTab() {
 
       <section>
         <h2>Your data and storage</h2>
-        <p>
-          Unless you sign in and choose cloud storage, SPERT{R} Forecaster keeps your projects in this browser, on this
-          device, and sends them to no server except through Connect AI, while an assistant is connected. Clearing this
-          site&apos;s data deletes them, so export a backup from time to time.
-        </p>
-        <p>
-          If you sign in, with Google or with a Microsoft work or school account, and choose cloud storage, your
-          projects are saved to your account in Google Firebase, over encrypted (HTTPS) connections. You can then open
-          them on any device and share them with other people.
-        </p>
+        {/* ACCOUNT-CONTRACT §11.3: the module's two shared paragraphs (Forecaster has Connect AI), then the held
+            paragraph, because Forecaster holds old stores' records and unsent changes for an account (D24).
+            `data-sf-account="1"` above is the adoption marker (§15.2). */}
+        <p><Segments value={aboutUntilSignInText(FC_WORDS, true)} /></p>
+        <p><Segments value={aboutWhenSignedInText(FC_WORDS)} /></p>
+        <p><Segments value={[aboutHeldText(FC_WORDS)]} /></p>
       </section>
 
       <section className="sf-about-legal" data-sf="about-legal">

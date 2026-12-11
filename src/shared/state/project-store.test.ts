@@ -481,13 +481,15 @@ describe('reorderProjects', () => {
   // Brief 40, B3: a drag rewrote every project from this store a moment later,
   // overwriting a collaborator's change made just after it. The cloud has no
   // order field, so the saves wrote nothing new. Known-bad: a project:save per project.
-  it('emits no cloud save: order is kept per device', () => {
+  // ACCT26 (D24 F6): the order event, and never a project save. Signed in, the sync writes it to the account's
+  // projectOrder alone; signed out nothing listens.
+  it('emits no project save, only the order event', () => {
     useProjectStore.setState({
       projects: [makeProject({ id: 'a', name: 'A' }), makeProject({ id: 'b', name: 'B' }), makeProject({ id: 'c', name: 'C' })],
     })
     const spy = vi.spyOn(syncBus, 'emit')
     useProjectStore.getState().reorderProjects(['c', 'a', 'b'])
-    expect(spy).not.toHaveBeenCalled()
+    expect(spy.mock.calls).toEqual([[{ type: 'order:save' }]])
     spy.mockRestore()
   })
 })

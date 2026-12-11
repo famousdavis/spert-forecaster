@@ -6,7 +6,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useAuth } from '@/shared/providers/AuthProvider'
-import { useStorageMode } from '@/shared/hooks/useStorageMode'
+import { useAccountStatus } from '@/features/account/lib/session-store'
 import {
   getProjectMembers,
   removeProjectMember,
@@ -58,7 +58,7 @@ type OwnerStatus = 'loading' | 'owner' | 'not-owner' | 'error'
 
 export function SharingSection({ projectId, projectName }: SharingSectionProps) {
   const { user } = useAuth()
-  const { mode } = useStorageMode()
+  const status = useAccountStatus()
   const [members, setMembers] = useState<ProjectMember[]>([])
   const [role, setRole] = useState<ProjectRole>('editor')
   const [isLoading, setIsLoading] = useState(false)
@@ -84,7 +84,7 @@ export function SharingSection({ projectId, projectName }: SharingSectionProps) 
   const isOwner = ownerStatus === 'owner'
 
   const loadMembers = useCallback(async () => {
-    if (mode !== 'cloud') return
+    if (status !== 'signedIn') return
 
     // Lesson 64: Promise.allSettled instead of sequential awaits. If
     // listPendingInvites rejects (transient permission, Firestore rules deny
@@ -120,14 +120,14 @@ export function SharingSection({ projectId, projectName }: SharingSectionProps) 
         console.warn('[SharingSection] pending refresh failed:', pendRes.reason)
       }
     }
-  }, [projectId, mode, user])
+  }, [projectId, status, user])
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Lesson 66 carve-out: this is a state-machine TRANSITION, not initialization. loadMembers is async; all setState calls land AFTER `await Promise.allSettled`, not synchronously in the effect body. The rule traces useCallback bodies transitively, so the disable is required even though the cascade-render concern doesn't apply.
     void loadMembers()
   }, [loadMembers])
 
-  if (mode !== 'cloud' || !user) return null
+  if (status !== 'signedIn' || !user) return null
 
   // --- Member handlers (both flag states) ---
 

@@ -9,7 +9,8 @@
  *   5.56; their hover 6.83 / 8.09). Text, so 4.5:1.
  * - F2: the invitation's "✕", both states, gray-400 (2.39 on the info ground, 2.49 on the success one) → gray-500 /
  *   gray-400 in dark (4.44 / 5.68 info, 4.62 / 5.74 success). An icon, so 3:1; names unchanged.
- * - F3: SignInButtons' hint, gray-500 (4.44 on the info ground) → gray-600 (6.94; 7.56 on white), gray-400 in dark.
+ * - F3: the Microsoft hint, gray-500 (4.44 on the info ground) → gray-600 (6.94; 7.56 on white), gray-400 in dark (ACCT26:
+ *   the account dialogs' MUTED, used by SignInChoices in the Account dialog and the invitation banner).
  * - F4: AiTeardownBanner's "Try again", white on amber-600 (3.20) → amber-700 (5.03), amber-800 on hover (7.09).
  * - F5: the 404, Next's `h1` "404" → the frame's heading row, "Page not found", a line, a link back to Projects.
  * - E: the outermost crash screen, which Forecaster lacked (a fault in the frame left Next's "Application error").
@@ -20,7 +21,7 @@ import { render, screen, cleanup } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { ConsentModal } from '@/features/auth/components/ConsentModal'
+import { TermsDialog as ConsentModal } from '@/features/account/components/TermsDialog'
 import NotFound from '@/app/not-found'
 import { ErrorBoundary } from '@/shared/components/ErrorBoundary'
 import { AppCrashScreen } from './AppCrashScreen'
@@ -52,9 +53,10 @@ describe('F2: the invitation\'s "✕"', () => {
 
 describe('F3: the Microsoft hint', () => {
   it('is gray-600, gray-400 in dark', () => {
-    const s = src('features/auth/components/SignInButtons.tsx')
-    expect(s).toContain('<p className="w-full text-xs text-gray-600 dark:text-gray-400">')
-    expect(s).not.toContain('text-xs text-gray-500 dark:text-gray-400')
+    const styles = src('features/account/components/styles.ts')
+    expect(styles).toContain("export const MUTED = 'text-xs text-gray-600 dark:text-gray-400'")
+    expect(src('features/account/components/SignInChoices.tsx')).toContain('<p className={MUTED}>{MICROSOFT_NOTE}</p>')
+    expect(styles).not.toContain('text-xs text-gray-500 dark:text-gray-400')
   })
 })
 

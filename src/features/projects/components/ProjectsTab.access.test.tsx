@@ -24,11 +24,10 @@ import { render, screen, fireEvent, cleanup, act, within } from '@testing-librar
 import { ProjectsTab } from './ProjectsTab'
 import { useImportState } from '../hooks/useImportState'
 import { useProjectStore } from '@/shared/state/project-store'
-import { useStorageModeStore } from '@/shared/state/storage-mode-store'
+import { useSessionStore } from '@/features/account/lib/session-store'
 import type { ProjectAccess } from '@/shared/state/project-access'
 import type { Project } from '@/shared/types'
 import {
-  NOT_IN_CLOUD_REASON,
   OWNER_ONLY_DELETE_REASON,
   VIEW_ONLY_REASON,
 } from '@/features/auth/lib/access-texts'
@@ -38,7 +37,7 @@ const project = (id: string, name: string, extra: Partial<Project> = {}): Projec
   ({ id, name, unitOfMeasure: 'pts', createdAt: T, updatedAt: T, ...extra })
 
 function renderTab(projects: Project[], roles: Record<string, ProjectAccess>, opts: { loaded?: boolean; mode?: 'cloud' | 'local' } = {}) {
-  useStorageModeStore.setState({ mode: opts.mode ?? 'cloud' })
+  useSessionStore.setState({ status: (opts.mode ?? 'cloud') === 'cloud' ? 'signedIn' : 'signedOut', uid: 'u1' })
   useProjectStore.setState({ projects, sprints: [], cloudDataLoaded: opts.loaded ?? true, projectRoles: roles })
   function Harness() {
     return <ProjectsTab onLoadSample={vi.fn()} importState={useImportState()} />
@@ -64,11 +63,11 @@ afterEach(() => {
   cleanup()
   mockUser.current = { uid: 'u1' }
   useProjectStore.setState({ updateProject: REAL.updateProject, projects: [], projectRoles: {}, cloudDataLoaded: false })
-  useStorageModeStore.setState({ mode: 'local' })
+  useSessionStore.setState({ status: 'signedOut', uid: null })
 })
 
 const FIVE = [project('o', 'Own'), project('e', 'Edit'), project('v', 'View'), project('n', 'Gone'), project('u', 'New')]
-const FIVE_ROLES: Record<string, ProjectAccess> = { o: 'owner', e: 'editor', v: 'viewer', n: 'not-in-cloud' } // u: no entry
+const FIVE_ROLES: Record<string, ProjectAccess> = { o: 'owner', e: 'editor', v: 'viewer' } // u: no entry
 
 describe('the Projects list (T4/T4b, T3)', () => {
   // v0.49.0: the badge sits BESIDE the name, outside its button, where GanttApp puts it (until
@@ -87,7 +86,7 @@ describe('the Projects list (T4/T4b, T3)', () => {
         ['View history for Own', 'Own', null],
         ['View history for Edit', 'Edit', null],
         ['View history for View (View only)', 'View', 'View only'],
-        ['View history for Gone (Not in cloud)', 'Gone', 'Not in cloud'],
+        ['View history for Gone', 'Gone', null], // ACCT26: no `not-in-cloud`; no entry is a project being created
         ['View history for New', 'New', null],
       ])
   })
@@ -101,7 +100,7 @@ describe('the Projects list (T4/T4b, T3)', () => {
       [false, 'Delete project', null],
       'Leave',
       'Leave',
-      [true, NOT_IN_CLOUD_REASON, NOT_IN_CLOUD_REASON],
+      [false, 'Delete project', null], // n: no role entry (ACCT26 removed not-in-cloud)
       [false, 'Delete project', null], // being created here: no role entry yet
     ])
   })
@@ -138,7 +137,6 @@ describe('Share: only on an explicit owner role, signed in, loaded (OD-6)', () =
     ['no entry (being created here)', {}, true, true, false], // known-bad: the RESOLVED access used
     ['editor', { p: 'editor' }, true, true, false],
     ['viewer', { p: 'viewer' }, true, true, false],
-    ['not-in-cloud', { p: 'not-in-cloud' }, true, true, false],
   ] as const)('%s → shown %s', (_label, roles, signedIn, loaded, shown) => {
     mockUser.current = signedIn ? { uid: 'u1' } : null
     renderTab([project('p', 'Plan')], roles, { loaded })
@@ -151,7 +149,6 @@ describe('the pencil opens a read-only form for a project the user can only view
 
   it.each([
     ['viewer', VIEW_ONLY_REASON],
-    ['not-in-cloud', NOT_IN_CLOUD_REASON],
   ] as const)('%s: every field disabled with the values shown, no Save, Close, and the reason visible (known-bads: pencil disabled; Save offered; fields editable; dates hidden)', (access, reason) => {
     renderTab([dated], { v: access })
     expect((button('Edit View') as HTMLButtonElement).disabled).toBe(false)
@@ -219,19 +216,6 @@ describe('the project form when the access drops mid-edit, or a click races the 
     fireEvent.change(input('name'), { target: { value: 'Plan B' } })
     fireEvent.click(button('Update Project'))
     expect([screen.queryByRole('button', { name: 'Cancel' }), useProjectStore.getState().projects[0].name]).toEqual([null, 'Plan B'])
-  })
-})
-
-describe('T4c — the Projects tab says when projects not in the cloud will leave (V6, A4 row 20)', () => {
-  // The literal approved text, not the constant: a changed text is red here too.
-  const T4C = 'Projects marked "Not in cloud" aren\'t in your cloud account and are view only. Export any you want to keep: they leave this list when your projects next update — adding, copying or importing a project counts.'
-  it.each([
-    ['a not-in-cloud project listed', FIVE, FIVE_ROLES, 'cloud', [T4C]],
-    ['viewer and editor projects, none not-in-cloud', FIVE.slice(0, 3), { o: 'owner', e: 'editor', v: 'viewer' }, 'cloud', []],
-    ['local mode, even with a stale entry', FIVE, FIVE_ROLES, 'local', []],
-  ] as const)('%s → %j (known-bad: UI-nic-note-removed; the note shown without a not-in-cloud project)', (_label, projects, roles, mode, notes) => {
-    renderTab([...projects], { ...roles }, { mode, loaded: mode === 'cloud' })
-    expect(screen.queryAllByRole('note').map((n) => n.textContent)).toEqual(notes)
   })
 })
 

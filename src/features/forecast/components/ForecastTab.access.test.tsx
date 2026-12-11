@@ -18,16 +18,16 @@ import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ForecastTab } from './ForecastTab'
 import { useProjectStore } from '@/shared/state/project-store'
-import { useStorageModeStore } from '@/shared/state/storage-mode-store'
+import { useSessionStore } from '@/features/account/lib/session-store'
 import type { ProjectAccess } from '@/shared/state/project-access'
 import { PID, seedProject, seedStores } from '@/shared/state/fixtures/bad-sprint-dates'
-import { NOT_IN_CLOUD_BANNER, VIEW_ONLY_BANNER } from '@/features/auth/lib/access-texts'
+import { VIEW_ONLY_BANNER } from '@/features/auth/lib/access-texts'
 
 type Seed = ProjectAccess | 'local'
 
 function setup(s: Seed) {
   seedStores('control')
-  useStorageModeStore.setState({ mode: s === 'local' ? 'local' : 'cloud' })
+  useSessionStore.setState({ status: (s === 'local' ? 'local' : 'cloud') === 'cloud' ? 'signedIn' : 'signedOut', uid: 'u1' })
   useProjectStore.setState({ cloudDataLoaded: s !== 'local', projectRoles: s === 'local' ? {} : { [PID]: s } })
   render(<TooltipProvider><ForecastTab /></TooltipProvider>)
 }
@@ -37,13 +37,12 @@ afterEach(() => {
   cleanup()
   runSpy.mockReset()
   useProjectStore.setState({ projectRoles: {}, cloudDataLoaded: false })
-  useStorageModeStore.setState({ mode: 'local' })
+  useSessionStore.setState({ status: 'signedOut', uid: null })
 })
 
 describe('the Forecast tab banner (T1/T1b)', () => {
   it.each([
     ['viewer', VIEW_ONLY_BANNER],
-    ['not-in-cloud', NOT_IN_CLOUD_BANNER],
     ['editor', null],
     ['owner', null],
     ['local', null],
@@ -54,7 +53,7 @@ describe('the Forecast tab banner (T1/T1b)', () => {
 
   it('follows the project shown: switching to an editable project removes it (known-bad: banner read from the wrong project)', () => {
     seedStores('control')
-    useStorageModeStore.setState({ mode: 'cloud' })
+    useSessionStore.setState({ status: 'signedIn', uid: 'u1' })
     useProjectStore.setState({
       projects: [seedProject(), seedProject({ id: 'p2', name: 'Gamma' })],
       cloudDataLoaded: true,

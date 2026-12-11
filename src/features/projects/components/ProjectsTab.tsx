@@ -5,15 +5,13 @@
 'use client'
 
 import { useCallback, useId, useRef, useState } from 'react'
-import { cn } from '@/lib/utils'
 import { useProjectStore } from '@/shared/state/project-store'
 import { useIsClient } from '@/shared/hooks'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
-import { useStorageMode } from '@/shared/hooks/useStorageMode'
+import { useAccountStatus } from '@/features/account/lib/session-store'
 import { SharingSection } from '@/features/auth/components/SharingSection'
 import { useProjectAccessOf } from '@/features/auth/hooks/useProjectAccess'
 import { blocksReplaceAll } from '@/shared/state/project-access'
-import { NOT_IN_CLOUD_LIST_NOTE } from '@/features/auth/lib/access-texts'
 import { ProjectList } from './ProjectList'
 import { LeaveProjectDialog } from './LeaveProjectDialog'
 import { ProjectForm } from './ProjectForm'
@@ -21,7 +19,6 @@ import { ProjectDialog } from './ProjectDialog'
 import { ImportBanner } from './ImportBanner'
 import { ImportPreviewSection } from './ImportPreviewSection'
 import { ProjectsToolbar } from './ProjectsToolbar'
-import { NOTE } from './dashboard-styles'
 import { HeadingRow } from '@/shared/components/HeadingRow'
 import { ErrorBoundary } from '@/shared/components/ErrorBoundary'
 import { AllArchivedLine, ArchiveAnnouncer, ShowArchivedFilter } from './ArchiveControls'
@@ -108,10 +105,10 @@ export function ProjectsTab({ onViewHistory, onLoadSample, importState }: Projec
   // v0.50.4: once the import preview goes (applied, replaced, cancelled), focus lost with it goes to Import.
   const importRef = useImportFocusReturn(importPreview !== null, newProjectRef)
 
-  const { mode } = useStorageMode()
-  // Pitfall #88: gate the Import button on cloud-data hydration so users can't
-  // pick a file before Firestore's initial load has populated state.projects.
-  const isCloudPending = mode === 'cloud' && !cloudDataLoaded
+  const status = useAccountStatus()
+  // Pitfall #88, re-keyed by ACCT26 (F4): Import waits while restoring and, signed in, until the account's first load
+  // has populated state.projects.
+  const isCloudPending = status === 'restoring' || (status === 'signedIn' && !cloudDataLoaded)
   const { user } = useAuth()
   const [sharingProject, setSharingProject] = useState<Project | null>(null)
 
@@ -232,14 +229,6 @@ export function ProjectsTab({ onViewHistory, onLoadSample, importState }: Projec
           </div>
         )}
 
-        {/* T4c (V6): adding, copying or importing a project — all on this tab — is
-            what drops a not-in-cloud project from the list, so the warning is here. */}
-        {projects.some((p) => accessOf(p.id) === 'not-in-cloud') && (
-          <p role="note" className={cn('mt-6', NOTE)}>
-            {NOT_IN_CLOUD_LIST_NOTE}
-          </p>
-        )}
-
         <ArchiveAnnouncer text={archive.status} />
         {projects.length > 0 && archive.shown.length === 0 && <AllArchivedLine count={archive.archivedCount} />}
 
@@ -268,7 +257,7 @@ export function ProjectsTab({ onViewHistory, onLoadSample, importState }: Projec
         />
 
         {/* Sharing panel */}
-        {sharingProject && mode === 'cloud' && (
+        {sharingProject && status === 'signedIn' && (
           <div className="mt-6 rounded-lg border border-spert-border dark:border-gray-700 bg-white dark:bg-gray-800 p-4">
             <div className="flex items-start justify-between">
               <SharingSection projectId={sharingProject.id} projectName={sharingProject.name} />

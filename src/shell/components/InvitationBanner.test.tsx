@@ -13,7 +13,6 @@ const H = vi.hoisted(() => ({
   names: ['Atlas'] as string[],
   apps: ['SPERT Story Map'] as string[],
   failure: null as string | null,
-  mode: 'local' as 'local' | 'cloud',
   dismiss: vi.fn(),
 }))
 
@@ -27,10 +26,7 @@ vi.mock('@/features/auth/hooks/useInvitationLanding', () => ({
   }),
 }))
 vi.mock('@/shared/providers/AuthProvider', () => ({
-  useAuth: () => ({ user: null, isFirebaseAvailable: true, signInWithGoogle: vi.fn(), signInWithMicrosoft: vi.fn() }),
-}))
-vi.mock('@/shared/state/storage-mode-store', () => ({
-  useStorageModeStore: (sel: (s: { mode: string }) => unknown) => sel({ mode: H.mode }),
+  useAuth: () => ({ user: null, isFirebaseAvailable: true, signIn: vi.fn(), signingIn: null }),
 }))
 
 import { InvitationBanner } from './InvitationBanner'
@@ -42,7 +38,6 @@ afterEach(() => {
   H.names = ['Atlas']
   H.apps = ['SPERT Story Map']
   H.failure = null
-  H.mode = 'local'
   H.dismiss.mockClear()
 })
 
@@ -56,7 +51,10 @@ describe('InvitationBanner — each state, and the live region that announces it
   it('pre_auth: the invitation and sign-in; the live region is present and silent', () => {
     H.state = 'pre_auth'
     render(<InvitationBanner />)
-    expect(screen.getByText(/You've been invited to collaborate on a project/)).toBeTruthy()
+    // ACCT26 (§10): the module's words, the title's ® as the inline mark.
+    const p = screen.getByText(/You've been invited to a SPERT/)
+    expect(p.textContent).toBe("You've been invited to a SPERT® Forecaster project. Sign in with the email address that received this invitation.")
+    expect(p.querySelector('span')?.className).toBe('sf-mark sf-mark--inline')
     expect(live().getAttribute('aria-live')).toBe('polite')
     expect(live().textContent).toBe('')
   })
@@ -68,13 +66,13 @@ describe('InvitationBanner — each state, and the live region that announces it
     expect(screen.getAllByText('Verifying invitation…')).toHaveLength(2)
   })
 
-  it('claimed: this app\'s names, and the local-mode hint', () => {
+  it('claimed: this app\'s names, and no local-mode hint (ACCT26 §10: every local-mode tail is deleted)', () => {
     H.state = 'claimed'
     H.names = ['Atlas', 'Borealis']
     render(<InvitationBanner />)
     expect(live().textContent).toBe("You've been added to: Atlas, Borealis")
     expect(screen.getByText('Atlas, Borealis').tagName).toBe('STRONG')
-    expect(screen.getByText('Switch to Cloud Storage in Settings to view this project.')).toBeTruthy()
+    expect(screen.queryByText(/Switch to Cloud Storage/)).toBeNull()
   })
 
   it('claimed_elsewhere: names the other app, and no local-mode hint (the project is not here)', () => {

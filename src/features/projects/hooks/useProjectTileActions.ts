@@ -9,8 +9,7 @@ import { toast } from 'sonner'
 import { useProjectStore } from '@/shared/state/project-store'
 import { useSettingsStore } from '@/shared/state/settings-store'
 import { reportExportCheck } from '@/shared/state/export-check-store'
-import { getWorkspaceId, getStorageMode } from '@/shared/state/storage'
-import { auth } from '@/shared/firebase/config'
+import { getWorkspaceId, currentStorageRef } from '@/shared/state/storage'
 import type { Project } from '@/shared/types'
 import { exportSingleProject } from '../lib/export-project'
 
@@ -45,8 +44,7 @@ export function useProjectTileActions() {
     (projectId: string) => {
       try {
         const settings = useSettingsStore.getState()
-        const storageRef =
-          (getStorageMode() === 'cloud' && auth?.currentUser?.uid) || getWorkspaceId()
+        const storageRef = currentStorageRef()
         const { json } = exportSingleProject(projectId, {
           projects,
           sprints,

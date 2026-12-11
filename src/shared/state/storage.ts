@@ -5,6 +5,7 @@
 // localStorage abstraction for Zustand persistence
 
 import { CHANGELOG_MAX_ENTRIES } from '@/shared/constants'
+import { signedInUid } from '@/features/account/lib/session-store'
 
 const STORAGE_KEY = 'spert-data'
 export const WORKSPACE_ID_KEY = 'spert-workspace-id'
@@ -62,11 +63,12 @@ export function appendChangeLogEntry(
     : updated
 }
 
-export const STORAGE_MODE_KEY = 'spert-storage-mode'
-
-export function getStorageMode(): 'local' | 'cloud' {
-  if (typeof window === 'undefined') return 'local'
-  return (localStorage.getItem(STORAGE_MODE_KEY) as 'local' | 'cloud') || 'local'
+/**
+ * The export's `_storageRef` (ACCT26): the settled signed-in uid while signed in, else this browser's workspace id.
+ * There is no storage mode; the v0.21.0–v0.55.1 mode key is read only by the boot phase and the decision.
+ */
+export function currentStorageRef(): string {
+  return signedInUid() || getWorkspaceId()
 }
 
 export { STORAGE_KEY }

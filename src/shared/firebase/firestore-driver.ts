@@ -11,7 +11,6 @@
 import {
   collection,
   doc,
-  getDoc,
   getDocs,
   getDocsFromServer,
   getDocFromServer,
@@ -26,6 +25,7 @@ import {
 } from 'firebase/firestore'
 import { toast } from 'sonner'
 import { db } from './config'
+import { trackWrite, type WriteKind } from '@/features/account/lib/writeRegistry'
 import { COLLECTIONS, type FirestoreProjectDoc, type FirestoreSettingsDoc } from './types'
 import { sanitizeForFirestore, stripFirestoreFields } from './firestore-sanitize'
 import { SAVE_FAILED_TEXT } from './firestore-errors'
@@ -95,16 +95,20 @@ export const SETTINGS_MERGE_FIELDS: (keyof FirestoreSettingsDoc)[] = [
   'autoRecalculate', 'trialCount', 'defaultChartFontSize',
   'defaultCustomPercentile', 'defaultCustomPercentile2',
   'defaultResultsPercentiles', 'distributionsEnabled',
+  // ACCT26 (contract §3.1): Export Attribution is the account's while signed in, saved with the seven.
+  'exportName', 'exportId',
 ]
 // `projectPrefs` is excluded, as `owner` and `members` are from the project guard: it is never
 // in SETTINGS_MERGE_FIELDS, so an ordinary settings save cannot touch the map. It is written
 // entry by entry, one FieldPath per (project id, field), by saveProjectPrefs and
 // uploadProjectPrefs below.
-type _SettingsWriteKey = Exclude<keyof FirestoreSettingsDoc, 'projectPrefs'>
+// `projectOrder` likewise (ACCT26 F6): written alone, masked, by saveProjectOrder and a ticked move only.
+type _SettingsWriteKey = Exclude<keyof FirestoreSettingsDoc, 'projectPrefs' | 'projectOrder'>
 const _SETTINGS_WRITE_KEYS_GUARD: Record<_SettingsWriteKey, true> = {
   autoRecalculate: true, trialCount: true, defaultChartFontSize: true,
   defaultCustomPercentile: true, defaultCustomPercentile2: true,
   defaultResultsPercentiles: true, distributionsEnabled: true,
+  exportName: true, exportId: true,
 }
 void _SETTINGS_WRITE_KEYS_GUARD
 
@@ -127,10 +131,19 @@ const pendingPrefChanges = new Map<string, { projectId: string; field: ProjectPr
 // second write to the same key can be issued before the first one settles.
 const inFlightSaves = new Map<string, number>()
 
+/** The registry's kind and project for a debounce key (ACCT26 K8): `project:{id}`, `settings`, `projectPrefs`. */
+function writeMeta(key: string): { kind: WriteKind; projectId?: string } {
+  if (key.startsWith('project:')) return { kind: 'project', projectId: key.slice('project:'.length) }
+  if (key === 'settings') return { kind: 'settings' }
+  if (key === PREFS_SAVE_KEY) return { kind: 'prefs' }
+  if (key === ORDER_SAVE_KEY) return { kind: 'settings' }
+  return { kind: 'other' }
+}
+
 async function runSave(key: string, saveFn: () => Promise<void>): Promise<void> {
   inFlightSaves.set(key, (inFlightSaves.get(key) ?? 0) + 1)
   try {
-    await saveFn()
+    await trackWrite(writeMeta(key), saveFn())
   } finally {
     // ⚠️ In `finally`, not on success only. The SDK settles a refused write's
     // promise BEFORE it dispatches the rollback snapshot (listeners run via
@@ -210,6 +223,20 @@ export async function flushProjectSave(projectId: string): Promise<void> {
   if (pending) await sendReportingFailure(key, pending.saveFn, pending.onError)
 }
 
+/**
+ * The writes still waiting out their debounce, unsent (ACCT26 §8.1, K8): their projects, and whether a settings or
+ * tile-colour write waits too. For a hold at a sign-out, which must name them WITHOUT sending them.
+ */
+export function debouncedWrites(): { projectIds: string[]; other: boolean } {
+  const projectIds: string[] = []
+  let other = false
+  for (const key of pendingSaveTimers.keys()) {
+    if (key.startsWith('project:')) projectIds.push(key.slice('project:'.length))
+    else other = true
+  }
+  return { projectIds, other }
+}
+
 /** Cancel all pending debounced writes without executing them. */
 export function cancelPendingSaves(): void {
   for (const [key, timer] of pendingSaveTimers) {
@@ -287,8 +314,12 @@ function buildMergeWrite(
  * cloud has nothing". useCloudSync treats this load as the baseline that every
  * create decision rests on, so it must be the server's answer or a failure.
  * Offline it rejects with code `unavailable` (Brief 40).
+ *
+ * `confirmed`, when given, receives the id of every returned document the SDK
+ * read with `metadata.hasPendingWrites === false` (ACCT26 FX13: only such a row
+ * may identify a held item; `accountRows.ts`). The returned map is unchanged.
  */
-export async function loadProjects(uid: string): Promise<Map<string, FirestoreProjectDoc>> {
+export async function loadProjects(uid: string, confirmed?: Set<string>): Promise<Map<string, FirestoreProjectDoc>> {
   if (!db) throw new Error('Firestore not available')
 
   const result = new Map<string, FirestoreProjectDoc>()
@@ -316,6 +347,7 @@ export async function loadProjects(uid: string): Promise<Map<string, FirestorePr
   const ownedSnap = await getDocsFromServer(ownedQ)
   for (const docSnap of ownedSnap.docs) {
     result.set(docSnap.id, docSnap.data() as FirestoreProjectDoc)
+    if (docSnap.metadata?.hasPendingWrites === false) confirmed?.add(docSnap.id)
   }
 
   // Query shared projects (member)
@@ -329,6 +361,7 @@ export async function loadProjects(uid: string): Promise<Map<string, FirestorePr
     for (const docSnap of memberSnap.docs) {
       if (!result.has(docSnap.id)) {
         result.set(docSnap.id, docSnap.data() as FirestoreProjectDoc)
+        if (docSnap.metadata?.hasPendingWrites === false) confirmed?.add(docSnap.id)
       }
     }
   }
@@ -394,7 +427,7 @@ export function saveProject(
  * re-orphaned the project.
  */
 export async function saveProjectUpdateImmediate(projectId: string, data: FirestoreProjectDoc): Promise<void> {
-  await writeProjectWithoutOwnership(projectId, data)
+  await trackWrite({ kind: 'project', projectId }, writeProjectWithoutOwnership(projectId, data))
 }
 
 /** The masked write both update paths send: every allowlisted key but owner and members. */
@@ -411,10 +444,15 @@ async function writeProjectWithoutOwnership(projectId: string, data: FirestorePr
 }
 
 /** Save a project document immediately (no debounce). For creation and migration. */
-export async function saveProjectImmediate(projectId: string, data: FirestoreProjectDoc): Promise<void> {
+export async function saveProjectImmediate(
+  projectId: string,
+  data: FirestoreProjectDoc,
+  opts: { move?: boolean } = {},
+): Promise<void> {
   if (!db) return
   const ref = doc(db, COLLECTIONS.projects, projectId)
-  await setDoc(ref, sanitizeForFirestore(data))
+  // ACCT26 (I7): the upload's own create is a `move`, never holdable; its upload record covers it.
+  await trackWrite({ kind: opts.move ? 'move' : 'create', projectId }, setDoc(ref, sanitizeForFirestore(data)))
 }
 
 /**
@@ -436,7 +474,7 @@ export async function readProjectFromServer(projectId: string): Promise<Firestor
 export async function deleteProject(projectId: string): Promise<void> {
   if (!db) return
   const ref = doc(db, COLLECTIONS.projects, projectId)
-  await deleteDoc(ref)
+  await trackWrite({ kind: 'delete', projectId }, deleteDoc(ref))
 }
 
 type QueryScope = 'owned' | 'editor' | 'viewer'
@@ -460,13 +498,20 @@ type QueryScope = 'owned' | 'editor' | 'viewer'
  */
 export function subscribeToUserProjects(
   uid: string,
-  callback: (projects: Map<string, FirestoreProjectDoc>) => void
+  // `confirmed`: the ids of `projects` whose snapshot document had
+  // `metadata.hasPendingWrites === false` (ACCT26 FX13; `accountRows.ts`).
+  // Only the account code reads it; the project store's view is `projects`.
+  // Optional in the type so a test double may omit it: omitted vouches for none.
+  callback: (projects: Map<string, FirestoreProjectDoc>, confirmed?: ReadonlySet<string>) => void
 ): Unsubscribe {
   if (!db) return () => {}
 
   // Track results from each listener separately to avoid flicker on merge
   const results: Record<QueryScope, Map<string, FirestoreProjectDoc>> = {
     owned: new Map(), editor: new Map(), viewer: new Map(),
+  }
+  const confirmedIn: Record<QueryScope, Set<string>> = {
+    owned: new Set(), editor: new Set(), viewer: new Set(),
   }
   // Wait until all three listeners have delivered their first snapshot — of any
   // kind — before calling the callback, to prevent briefly dropping shared
@@ -482,11 +527,17 @@ export function subscribeToUserProjects(
     if (!ready.owned || !ready.editor || !ready.viewer) return
 
     const merged = new Map<string, FirestoreProjectDoc>()
-    // Lower-priority first so owned takes precedence
-    for (const [id, d] of results.viewer) merged.set(id, d)
-    for (const [id, d] of results.editor) merged.set(id, d)
-    for (const [id, d] of results.owned) merged.set(id, d)
-    callback(merged)
+    const confirmed = new Set<string>()
+    // Lower-priority first so owned takes precedence; a document's confirmation
+    // is the one read with the copy that wins.
+    for (const scope of ['viewer', 'editor', 'owned'] as const) {
+      for (const [id, d] of results[scope]) {
+        merged.set(id, d)
+        if (confirmedIn[scope].has(id)) confirmed.add(id)
+        else confirmed.delete(id)
+      }
+    }
+    callback(merged, confirmed)
   }
 
   function scheduleNotify() {
@@ -503,9 +554,12 @@ export function subscribeToUserProjects(
   function handleSnapshot(scope: QueryScope) {
     return (snapshot: import('firebase/firestore').QuerySnapshot) => {
       const target = results[scope]
+      const confirmed = confirmedIn[scope]
       target.clear()
+      confirmed.clear()
       for (const docSnap of snapshot.docs) {
         target.set(docSnap.id, docSnap.data() as FirestoreProjectDoc)
+        if (docSnap.metadata?.hasPendingWrites === false) confirmed.add(docSnap.id)
       }
       ready[scope] = true
       scheduleNotify()
@@ -558,21 +612,34 @@ export function subscribeToUserProjects(
 
 // --- Settings operations ---
 
-/** Load user settings from Firestore. */
-export async function loadSettings(uid: string): Promise<FirestoreSettingsDoc | null> {
-  if (!db) return null
-  const ref = doc(db, COLLECTIONS.settings, uid)
-  const snap = await getDoc(ref)
-  return snap.exists() ? (snap.data() as FirestoreSettingsDoc) : null
-}
+// ACCT26: the account's settings are read once per account by `features/account/lib/accountSettingsRead.ts`, from the
+// server (getDocFromServer), in their own effect. The v0.21.0–v0.55.1 `loadSettings` (getDoc, after the first project
+// load) is gone.
 
-/** Save user settings (debounced). Uses mergeFields for symmetry with saveProject. */
-export function saveSettings(uid: string, data: FirestoreSettingsDoc): void {
+/**
+ * Save user settings (debounced). Uses mergeFields for symmetry with saveProject. `data` may be a reader, called when
+ * the timer fires, so the write carries the newest values (ACCT26: a W-Q2 fill shown meanwhile is not written over).
+ */
+export function saveSettings(uid: string, data: FirestoreSettingsDoc | (() => FirestoreSettingsDoc)): void {
   debouncedSave('settings', async () => {
     if (!db) return
     const ref = doc(db, COLLECTIONS.settings, uid)
-    const { payload, mask } = buildMergeWrite(sanitizeForFirestore(data), SETTINGS_MERGE_FIELDS)
+    const value = typeof data === 'function' ? data() : data
+    const { payload, mask } = buildMergeWrite(sanitizeForFirestore(value), SETTINGS_MERGE_FIELDS)
     await setDoc(ref, payload, { mergeFields: mask })
+  })
+}
+
+const ORDER_SAVE_KEY = 'projectOrder'
+
+/**
+ * The person's reorder, signed in (ACCT26 D24 F6): the shown list, written to `projectOrder` alone (masked; debounced
+ * under its own key). `readOrder` is called when the timer fires, so a run of drags writes once, the last order.
+ */
+export function saveProjectOrder(uid: string, readOrder: () => string[]): void {
+  debouncedSave(ORDER_SAVE_KEY, async () => {
+    if (!db) return
+    await setDoc(doc(db, COLLECTIONS.settings, uid), { projectOrder: readOrder() }, { mergeFields: ['projectOrder'] })
   })
 }
 

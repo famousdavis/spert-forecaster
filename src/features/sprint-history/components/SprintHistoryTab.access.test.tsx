@@ -20,12 +20,10 @@ import { render, screen, fireEvent, cleanup, act, within } from '@testing-librar
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { SprintHistoryTab } from './SprintHistoryTab'
 import { useProjectStore } from '@/shared/state/project-store'
-import { useStorageModeStore } from '@/shared/state/storage-mode-store'
+import { useSessionStore } from '@/features/account/lib/session-store'
 import type { ProjectAccess } from '@/shared/state/project-access'
 import { PID, seedProject, seedStores } from '@/shared/state/fixtures/bad-sprint-dates'
 import {
-  NOT_IN_CLOUD_BANNER,
-  NOT_IN_CLOUD_REASON,
   PROJECT_LEFT_TEXT,
   VIEW_ONLY_BANNER,
   VIEW_ONLY_REASON,
@@ -36,7 +34,7 @@ type Seed = ProjectAccess | 'local'
 /** The control project (8 valid sprints) under the given access. */
 function setup(s: Seed) {
   seedStores('control')
-  useStorageModeStore.setState({ mode: s === 'local' ? 'local' : 'cloud' })
+  useSessionStore.setState({ status: (s === 'local' ? 'local' : 'cloud') === 'cloud' ? 'signedIn' : 'signedOut', uid: 'u1' })
   useProjectStore.setState({ cloudDataLoaded: s !== 'local', projectRoles: s === 'local' ? {} : { [PID]: s } })
   render(<TooltipProvider><SprintHistoryTab /></TooltipProvider>)
 }
@@ -61,13 +59,12 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.mocked(toast.error).mockClear()
   useProjectStore.setState({ addSprint: REAL.addSprint, updateSprint: REAL.updateSprint, projectRoles: {}, cloudDataLoaded: false })
-  useStorageModeStore.setState({ mode: 'local' })
+  useSessionStore.setState({ status: 'signedOut', uid: null })
 })
 
 describe('the banner (T1/T1b)', () => {
   it.each([
     ['viewer', VIEW_ONLY_BANNER],
-    ['not-in-cloud', NOT_IN_CLOUD_BANNER],
     ['editor', null],
     ['owner', null],
     ['local', null],
@@ -80,7 +77,6 @@ describe('the banner (T1/T1b)', () => {
 describe('read only: every control that would change the project is disabled and says why (§3.8)', () => {
   it.each([
     ['viewer', VIEW_ONLY_REASON],
-    ['not-in-cloud', NOT_IN_CLOUD_REASON],
   ] as const)('%s: Add Sprint, the sprint settings, and every row (known-bads: a control left enabled; hidden; no title; no description)', (s, reason) => {
     setup(s)
     const rows = [1, 2, 3, 4, 5, 6, 7, 8]
@@ -99,7 +95,7 @@ describe('read only: every control that would change the project is disabled and
 
   it('viewer, no sprints yet: the sprint settings are locked by the access alone (known-bad: the settings locked only by recorded sprints)', () => {
     seedStores('control')
-    useStorageModeStore.setState({ mode: 'cloud' })
+    useSessionStore.setState({ status: 'signedIn', uid: 'u1' })
     useProjectStore.setState({ sprints: [], cloudDataLoaded: true, projectRoles: { [PID]: 'viewer' } })
     render(<TooltipProvider><SprintHistoryTab /></TooltipProvider>)
     expect([
@@ -111,7 +107,7 @@ describe('read only: every control that would change the project is disabled and
 
   it('viewer, configuration incomplete: Add Sprint gives the access reason, and nothing asks a viewer to configure (D3; known-bads: the configuration reason wins; the prompt shown to a viewer)', () => {
     seedStores('control', { project: { sprintCadenceWeeks: undefined } })
-    useStorageModeStore.setState({ mode: 'cloud' })
+    useSessionStore.setState({ status: 'signedIn', uid: 'u1' })
     useProjectStore.setState({ sprints: [], cloudDataLoaded: true, projectRoles: { [PID]: 'viewer' } })
     render(<TooltipProvider><SprintHistoryTab /></TooltipProvider>)
     expect([lock(button('Add Sprint')), screen.queryByText(/Configure the sprint cadence/), screen.queryAllByText('*').length])
@@ -195,7 +191,7 @@ describe('V10 — the sprint form is tied to the project it was opened for', () 
   /** Beta (the fixture, 8 sprints, editable) and Quartz (no sprints), Beta on screen. */
   function setupTwo() {
     seedStores('control')
-    useStorageModeStore.setState({ mode: 'cloud' })
+    useSessionStore.setState({ status: 'signedIn', uid: 'u1' })
     useProjectStore.setState({
       projects: [...useProjectStore.getState().projects, Q],
       cloudDataLoaded: true,

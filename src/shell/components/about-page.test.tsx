@@ -14,7 +14,6 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: nav.push, replace: vi.fn(), prefetch: vi.fn() }),
   useSearchParams: () => new URLSearchParams(''),
 }))
-vi.mock('@/shared/hooks/useStorageMode', () => ({ useStorageMode: () => ({ mode: 'local', setMode: vi.fn() }) }))
 vi.mock('@/shared/firebase/sync-bus', () => ({ syncBus: { emit: vi.fn(), subscribe: () => () => {} } }))
 
 import { AppShell } from './AppShell'
@@ -74,8 +73,16 @@ describe('the About page (v0.54.0)', () => {
       const span = n.parentElement!
       marks.push(`${t}|${span.className}|${span.childNodes.length}`)
     }
-    expect(marks.length).toBe(14) // h1 1, What is 4, Connect AI 2, data 1, © 1, trademarks 5
-    expect(new Set(marks)).toEqual(new Set(['®|sf-mark|1', '™|sf-mark sf-mark--tm|1']))
+    expect(marks.length).toBe(15) // h1 1, What is 4, Connect AI 2, data 2, © 1, trademarks 5
+    // ACCT26 (§11.3, §13): the two data paragraphs come from the account module, whose marks are the inline ones.
+    expect(new Set(marks)).toEqual(new Set(['®|sf-mark|1', '™|sf-mark sf-mark--tm|1', '®|sf-mark sf-mark--inline|1']))
+    const inline = [...main.querySelectorAll('.sf-mark--inline')].map((m) => m.closest('section')?.querySelector('h2')?.textContent)
+    expect(inline).toEqual(['Your data and storage', 'Your data and storage'])
+  })
+
+  it('carries the adoption marker on .sf-about (ACCOUNT-CONTRACT §15.2)', () => {
+    const { about } = openAbout()
+    expect(about.getAttribute('data-sf-account')).toBe('1')
   })
 
   it('links where §7 says, every new-tab link marked for screen readers; What’s new is the footer’s own /changelog link', () => {

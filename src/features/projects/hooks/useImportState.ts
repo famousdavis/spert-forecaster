@@ -10,7 +10,8 @@ import { importWriteSet, useProjectStore } from '@/shared/state/project-store'
 import { useSettingsStore } from '@/shared/state/settings-store'
 import { accessFromState, replaceAllBlockedIn, type ProjectAccess } from '@/shared/state/project-access'
 import { archivedImportNotes, buildImportBannerDetails } from '../lib/import-banner'
-import { getStorageMode } from '@/shared/state/storage'
+import { accountLoadOf, importsReady, useSessionStore } from '@/features/account/lib/session-store'
+import { browserProjectsUnread } from '@/features/account/lib/persistTarget'
 import { validateImportData, type ExportData } from '@/shared/state/import-validation'
 import { MAX_FILE_SIZE } from '@/shared/state/import-limits'
 import { describeImportRefusal } from '@/shared/state/refusal-reasons'
@@ -303,7 +304,9 @@ export function useImportState() {
    * it differently — banner on the file path, NACK on the wire — from one predicate.
    */
   const assertIngestReady = useCallback((): string | null => {
-    if (getStorageMode() === 'cloud' && !useProjectStore.getState().cloudDataLoaded) {
+    // ACCT26 F4: never while restoring; signed in, only once the account's first load has succeeded; signed out, only
+    // with this browser's records in memory (FX5).
+    if (!importsReady(useSessionStore.getState().status, accountLoadOf(useProjectStore.getState()), browserProjectsUnread())) {
       return 'Cloud projects are still loading — please try again in a moment.'
     }
     return null
@@ -323,7 +326,8 @@ export function useImportState() {
       const { projects: currentProjects, sprints: currentSprints } = useProjectStore.getState()
       const conflicts = detectImportConflicts(imported, currentProjects)
       // C2/C8/C18: Cloud guard — see pre-flight #5 for safety analysis.
-      const isCloudMode = getStorageMode() === 'cloud'
+      // ACCT26: signed in means the account; the fast paths are this browser's store's only.
+      const isCloudMode = useSessionStore.getState().status !== 'signedOut'
 
       // Fast path 1: zero-conflict additive — local mode only.
       if (

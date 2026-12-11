@@ -7,10 +7,13 @@
 import { Suspense } from 'react'
 import { useInvitationLanding, type InvitationState } from '@/features/auth/hooks/useInvitationLanding'
 import { claimedElsewhereMessage } from '@/features/auth/lib/claim-wording'
-import { useAuth } from '@/shared/providers/AuthProvider'
 import { useIsClient } from '@/shared/hooks/useIsClient'
-import { useStorageModeStore } from '@/shared/state/storage-mode-store'
-import { SignInButtons } from '@/features/auth/components/SignInButtons'
+import { invitationSignedOutText } from '@/shared/lib/spert-account'
+import { useAccountStatus } from '@/features/account/lib/session-store'
+import { FC_WORDS } from '@/features/account/lib/words'
+import { useSignIn } from '@/features/account/hooks/useSignIn'
+import { Segments } from '@/features/account/components/Segments'
+import { SignInChoices } from '@/features/account/components/SignInChoices'
 
 type VisibleState = Exclude<InvitationState, 'idle'>
 
@@ -41,38 +44,26 @@ function announcement({ state, claimedNames, claimedElsewhereApps, failureMessag
   return ''
 }
 
-function PreAuthContent({ isFirebaseAvailable }: { isFirebaseAvailable: boolean }) {
+/**
+ * ACCT26 (§10): the signed-out invitation, in the module's words, with the same two buttons, Terms gate and §6.3
+ * errors as the Account dialog: one hook (`useSignIn`, T11). O8 / Lesson 56: no inner max-w-md wrapper.
+ */
+function PreAuthContent() {
+  const control = useSignIn()
   return (
     <>
-      <p>
-        You&apos;ve been invited to collaborate on a project. Sign in with the
-        email address that received this invitation.
-      </p>
-      {isFirebaseAvailable ? (
-        // O8 / Lesson 56: no inner max-w-md wrapper — nesting another
-        // width constraint orphans the SignInButtons.
-        <SignInButtons fullLabel />
-      ) : (
-        <p>
-          Cloud sign-in is unavailable in this build.
-        </p>
-      )}
+      <p><Segments value={invitationSignedOutText(FC_WORDS)} /></p>
+      <SignInChoices control={control} />
     </>
   )
 }
 
-function ClaimedContent({ names, localMode }: { names: string[]; localMode: boolean }) {
+/** ACCT26 (§10): every local-mode tail is deleted; signed in means the account. */
+function ClaimedContent({ names }: { names: string[] }) {
   return (
-    <>
-      <p>
-        You&apos;ve been added to: <strong>{names.join(', ')}</strong>
-      </p>
-      {localMode && (
-        <p className="text-xs">
-          Switch to Cloud Storage in Settings to view this project.
-        </p>
-      )}
-    </>
+    <p>
+      You&apos;ve been added to: <strong>{names.join(', ')}</strong>
+    </p>
   )
 }
 
@@ -81,11 +72,10 @@ function ClaimedContent({ names, localMode }: { names: string[]; localMode: bool
  * follows the hook's state (v0.54.4, WI-3):
  *
  *   idle               — renders nothing
- *   pre_auth           — `--info`, with sign-in CTAs (SignInButtons keeps the
- *                        ToS consent gate and provider-logo styling)
+ *   pre_auth           — `--info`, settled signed out only: §10's words and the
+ *                        two sign-in buttons (SignInChoices: the Terms gate, §6.3)
  *   claiming           — `--info`, "Verifying invitation…"
- *   claimed            — `--success`, "You've been added to: …"; in local
- *                        storage mode also the "Switch to Cloud Storage" hint
+ *   claimed            — `--success`, "You've been added to: …"
  *   claimed_elsewhere  — `--success`, the claim landed in another SPERT app
  *   failed             — `--caution`, the hook's `failureMessage`
  *
@@ -102,8 +92,8 @@ function ClaimedContent({ names, localMode }: { names: string[]; localMode: bool
  */
 function InvitationBannerInner() {
   const { state, claimedNames, claimedElsewhereApps, failureMessage, dismiss } = useInvitationLanding()
-  const { isFirebaseAvailable } = useAuth()
-  const mode = useStorageModeStore((s) => s.mode)
+  // §10: the signed-out banner shows only once the page has settled signed out (never while restoring).
+  const status = useAccountStatus()
   // v0.54.5: nothing until the page is running in the browser. The hook reads the invite key from sessionStorage on
   // its first render, which the server cannot do, so a server-rendered banner would always be empty and the browser's
   // first render would not match it. In production `/` is prerendered and this Suspense boundary renders only in the
@@ -111,6 +101,7 @@ function InvitationBannerInner() {
   const isClient = useIsClient()
 
   if (!isClient || state === 'idle') return null
+  if (state === 'pre_auth' && status !== 'signedOut') return null
 
   // The frame's notice box (FRAME26, v0.52.0): one box at the full column width for every notice in every app. The
   // variant gives the box and the text colours. The "✕" keeps its own look (never `.sf-notice-dismiss`), anchored to
@@ -138,9 +129,9 @@ function InvitationBannerInner() {
         </button>
       )}
       <div className={`flex-1 pr-6 ${state === 'pre_auth' ? 'space-y-3' : 'space-y-2'}`}>
-        {state === 'pre_auth' && <PreAuthContent isFirebaseAvailable={isFirebaseAvailable} />}
+        {state === 'pre_auth' && <PreAuthContent />}
         {state === 'claiming' && <p>{CLAIMING_MESSAGE}</p>}
-        {state === 'claimed' && <ClaimedContent names={claimedNames} localMode={mode === 'local'} />}
+        {state === 'claimed' && <ClaimedContent names={claimedNames} />}
         {state === 'claimed_elsewhere' && <p>{claimedElsewhereMessage(claimedElsewhereApps)}</p>}
         {state === 'failed' && <p>{failureMessage}</p>}
       </div>

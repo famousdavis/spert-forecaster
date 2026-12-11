@@ -17,7 +17,7 @@ import {
 } from '@/shared/state/import-utils'
 import type { Sprint } from '@/shared/types'
 import { REPLACE_ALL_SHARED_TEXT, type ProjectAccess } from '@/shared/state/project-access'
-import { importEditorReplaceNote, importNotInCloudNote, importViewerNote } from '@/features/auth/lib/access-texts'
+import { importEditorReplaceNote, importViewerNote } from '@/features/auth/lib/access-texts'
 import { isModalSurfaceOpen } from '@/shared/lib/modal-surface'
 
 interface ImportPreviewSectionProps {
@@ -69,7 +69,6 @@ const ACTION_LABELS: Record<ConflictAction, string> = {
 /** Why the user's access took actions away from this conflict (Brief 39), or null. */
 function accessNote(conflict: ImportConflict, access: ProjectAccess): string | null {
   if (access === 'viewer') return importViewerNote(conflict.existingProject.name)
-  if (access === 'not-in-cloud') return importNotInCloudNote(conflict.existingProject.name)
   if (access === 'editor' && conflict.type === 'name') return importEditorReplaceNote(conflict.existingProject.name)
   return null
 }

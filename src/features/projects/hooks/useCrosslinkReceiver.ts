@@ -155,7 +155,7 @@ export function useCrosslinkReceiver(
   // and imports the SAME project a second time.
   useEffect(() => {
     if (!isActive) return
-    const timer = window.setInterval(() => dispatch({ type: 'tick', now: Date.now() }), 250)
+    const timer = window.setInterval(() => dispatch({ type: 'tick', now: Date.now(), ready: assertIngestReady() === null }), 250)
     return () => window.clearInterval(timer)
-  }, [isActive, dispatch])
+  }, [isActive, dispatch, assertIngestReady])
 }

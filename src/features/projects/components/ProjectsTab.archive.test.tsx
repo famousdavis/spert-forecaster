@@ -30,7 +30,8 @@ import { loadSampleProject } from '../lib/sample-project'
 import { useImportState } from '../hooks/useImportState'
 import { useProjectStore } from '@/shared/state/project-store'
 import { useSettingsStore } from '@/shared/state/settings-store'
-import { useStorageModeStore } from '@/shared/state/storage-mode-store'
+import { useAccountHeld } from '@/features/account/lib/accountHeld'
+import { useSessionStore } from '@/features/account/lib/session-store'
 import { buildProjectSubsetExport } from '../lib/export-project'
 import type { ProjectAccess } from '@/shared/state/project-access'
 import type { ProjectColor, ProjectPrefs } from '@/shared/lib/project-prefs'
@@ -55,7 +56,9 @@ function renderTab(
   prefs: ProjectPrefs,
   opts: { onViewHistory?: (id: string) => void; mode?: 'local' | 'cloud'; roles?: Record<string, ProjectAccess> } = {},
 ) {
-  useStorageModeStore.setState({ mode: opts.mode ?? 'local' })
+  useSessionStore.setState({ status: (opts.mode ?? 'local') === 'cloud' ? 'signedIn' : 'signedOut', uid: 'u1' })
+  // ACCT26: signed in, the account's settings have been read (else colour and archive are read-only).
+  useAccountHeld.setState({ readFor: 'u1', projectOrder: null })
   useProjectStore.setState({ projects, sprints: [], cloudDataLoaded: true, projectRoles: opts.roles ?? {} })
   useSettingsStore.setState({ projectPrefs: prefs, _isCloudUpdate: false })
   function Harness() {
@@ -85,7 +88,7 @@ afterEach(() => {
   toastSpy.success.mockClear()
   useProjectStore.setState({ projects: [], sprints: [], projectRoles: {}, cloudDataLoaded: false, shouldFocusNewProjectForm: false })
   useSettingsStore.setState({ projectPrefs: {} })
-  useStorageModeStore.setState({ mode: 'local' })
+  useSessionStore.setState({ status: 'signedOut', uid: null })
 })
 
 describe('"Show archived (N)"', () => {
@@ -366,7 +369,6 @@ describe('D31: Archive, Unarchive and Tile color for every role and access state
     ['cloud owner', 'cloud', { A: 'owner', B: 'owner' }],
     ['cloud editor', 'cloud', { A: 'editor', B: 'editor' }],
     ['cloud viewer', 'cloud', { A: 'viewer', B: 'viewer' }],
-    ['not in cloud', 'cloud', { A: 'not-in-cloud', B: 'not-in-cloud' }],
   ] as const)('%s: all three render and change this person\'s settings; Delete (or Leave) stays as it is', (_label, mode, roles) => {
     mockUser.current = mode === 'cloud' ? { uid: 'u1' } : null
     renderTab([project('A'), project('B')], { B: { archived: true } }, { mode, roles: roles as Record<string, ProjectAccess> })
@@ -388,7 +390,7 @@ describe('D31: Archive, Unarchive and Tile color for every role and access state
       .map((b) => [b.getAttribute('aria-label'), (b as HTMLButtonElement).disabled])
     const roleA = (roles as Record<string, ProjectAccess>).A
     expect(slot).toEqual(
-      roleA === 'editor' || roleA === 'viewer' ? [['Leave A', false]] : [['Delete A', roleA === 'not-in-cloud']],
+      roleA === 'editor' || roleA === 'viewer' ? [['Leave A', false]] : [['Delete A', false]],
     )
   })
 })

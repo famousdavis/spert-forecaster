@@ -7,8 +7,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useSearchParams, usePathname, useRouter } from 'next/navigation'
 import { useAuth } from '@/shared/providers/AuthProvider'
-import { useStorageModeStore } from '@/shared/state/storage-mode-store'
-import { useProjectStore } from '@/shared/state/project-store'
 import { INVITATIONS_ENABLED } from '@/lib/feature-flags'
 import {
   INVITE_CLAIM_SETTLED_EVENT,
@@ -97,9 +95,9 @@ function consumeInviteKey(): void {
  *
  * Effects:
  *
- *   1. URL strip + cloud-mode flip on first mount (unchanged): strips
- *      `?invite=` via `router.replace`, and switches to cloud mode when the
- *      local store is empty (F4 gate / Lesson 28). `hasRunRef` guards re-runs.
+ *   1. URL strip on first mount: strips `?invite=` via `router.replace`.
+ *      `hasRunRef` guards re-runs. (The cloud-mode auto-switch went with
+ *      ACCT26, v0.56.0.)
  *
  *   2. The sign-in edges (`authEdge`): pre_auth → claiming when `user` is set;
  *      claiming → idle, consuming the key, when `user` goes null (sign-out
@@ -127,9 +125,6 @@ function consumeInviteKey(): void {
  * the module-level functions above.
  *
  * Known limitations:
- *   - C1: setMode('cloud') only when localProjectCount === 0. Users with
- *     local content must migrate via Settings → Storage Mode to see the shared
- *     project. The banner shows a hint.
  *   - C3: a signed-in user who opens an invite sent to a different address
  *     now sees "No pending invitation was found for <their address>"
  *     (v0.54.4); before, the banner vanished after 30 seconds without a word.
@@ -140,7 +135,7 @@ function consumeInviteKey(): void {
  *     "added", and the tab holding the key is told no invitation was found.
  */
 export function useInvitationLanding(): UseInvitationLandingResult {
-  const { user, isFirebaseAvailable } = useAuth()
+  const { user } = useAuth()
   const searchParams = useSearchParams()
   const pathname = usePathname()
   const router = useRouter()
@@ -166,7 +161,8 @@ export function useInvitationLanding(): UseInvitationLandingResult {
     setSettled(null)
   }, [])
 
-  // Effect 1: URL-strip + cloud-mode flip on first mount.
+  // Effect 1: URL-strip on first mount. ACCT26 (§10) deleted the empty-browser auto-switch to cloud: signing in
+  // means the account, so there is no mode to switch.
   useEffect(() => {
     if (!INVITATIONS_ENABLED) return
     if (typeof window === 'undefined') return
@@ -181,18 +177,7 @@ export function useInvitationLanding(): UseInvitationLandingResult {
       const newUrl = params.size > 0 ? `${pathname}?${params.toString()}` : pathname
       router.replace(newUrl, { scroll: false })
     }
-
-    // O6 / Lesson 28: only auto-flip when the user has nothing to lose
-    // locally. Users with local content must migrate via Settings → Storage
-    // Mode to see the shared project — the InvitationBanner shows a hint
-    // for that case in its `claimed` render branch.
-    if (state === 'pre_auth' && isFirebaseAvailable) {
-      const localProjectCount = useProjectStore.getState().projects.length
-      if (localProjectCount === 0) {
-        useStorageModeStore.getState().setMode('cloud')
-      }
-    }
-  }, [searchParams, pathname, router, isFirebaseAvailable, state])
+  }, [searchParams, pathname, router])
 
   // Effect 2: the sign-in edges.
   useEffect(() => {

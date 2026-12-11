@@ -3,10 +3,11 @@
 // See LICENSE file in the project root for full license text.
 
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { persist, type PersistStorage } from 'zustand/middleware'
+import { projectStorage, resetWithoutPersisting } from '@/features/account/lib/persistTarget'
+import { accountHeldEditable } from '@/features/account/lib/accountHeld'
 import type { Project, Sprint, ProductivityAdjustment, Milestone, ForecastInputs } from '@/shared/types'
-import { storage, STORAGE_KEY, getWorkspaceId, getStorageMode, appendChangeLogEntry, type ChangeLogEntry } from './storage'
-import { auth } from '@/shared/firebase/config'
+import { STORAGE_KEY, getWorkspaceId, currentStorageRef, appendChangeLogEntry, type ChangeLogEntry } from './storage'
 import { APP_VERSION } from '@/shared/constants'
 import { type BurnUpConfig, DEFAULT_BURN_UP_CONFIG } from '@/shared/types/burn-up'
 import { validateImportData, type ExportData } from './import-validation'
@@ -93,8 +94,7 @@ export interface ProjectState {
   // transient: not persisted, not exported, never written to the cloud).
   // Derived by useCloudSync from each document's owner and members on the
   // first load and on EVERY snapshot — a role change alters only `members`, so
-  // it arrives in a snapshot that changes no project at all — plus
-  // `not-in-cloud` for a project Brief 40's zero-project guard keeps (V1).
+  // it arrives in a snapshot that changes no project at all.
   projectRoles: Record<string, ProjectAccess>
   setProjectRoles: (roles: Record<string, ProjectAccess>) => void
 
@@ -487,6 +487,9 @@ export const useProjectStore = create<ProjectState>()(
       },
 
       reorderProjects: (projectIds) => {
+        // ACCT26 (D24 F6): signed in, the order is the account's, and cannot change before the account's settings
+        // have been read (accountHeld.ts).
+        if (!accountHeldEditable()) return
         set((state) => {
           const projectMap = new Map(state.projects.map((p) => [p.id, p]))
           return {
@@ -495,11 +498,13 @@ export const useProjectStore = create<ProjectState>()(
               .filter((p): p is Project => p !== undefined),
           }
         })
-        // Emits NO cloud save (Brief 40, B3). The cloud has no order field, so a
-        // save per project wrote nothing new — but each one rewrote the project
-        // from this store a moment later, overwriting a collaborator's change
-        // made just after the drag. Order is per device: the persisted store,
-        // which useCloudSync's order-preserving merge keeps.
+        // Never a project save (Brief 40, B3): each one rewrote the project from
+        // this store a moment later, overwriting a collaborator's change made
+        // just after the drag. ACCT26 (D24 F6): the order event instead. Signed
+        // in, the sync writes the shown list to the account's `projectOrder`
+        // alone (masked), so ids no longer rows are pruned; signed out nothing
+        // listens, and the order is this browser store's array order.
+        if (!get()._isCloudUpdate) syncBus.emit({ type: 'order:save' })
       },
 
       setViewingProjectId: (id) => set({ viewingProjectId: id }),
@@ -713,7 +718,7 @@ export const useProjectStore = create<ProjectState>()(
           projects: state.projects,
           sprints: state.sprints,
           _originRef: ensureOriginRef(state),
-          _storageRef: (getStorageMode() === 'cloud' && auth?.currentUser?.uid) || getWorkspaceId(),
+          _storageRef: currentStorageRef(),
           _changeLog: state._changeLog,
           ...(settings.exportName ? { _exportedBy: settings.exportName } : {}),
           ...(settings.exportId ? { _exportedById: settings.exportId } : {}),
@@ -725,8 +730,7 @@ export const useProjectStore = create<ProjectState>()(
         // Brief 39: Replace all deletes every project the file lacks, and only
         // a project's owner can delete it. While one shared with this user is
         // held, the cloud would refuse those deletes and the projects would
-        // come back — so it is refused here (the preview disables it). A
-        // `not-in-cloud` project does not block it: no delete is sent for it.
+        // come back — so it is refused here (the preview disables it).
         const before = get()
         if (replaceAllBlockedIn(before)) {
           throw new Error(REPLACE_ALL_SHARED_TEXT)
@@ -907,10 +911,11 @@ export const useProjectStore = create<ProjectState>()(
         // although ChangeLogEntry has no actor field, the timeline of
         // operations fingerprints the prior user's activity on shared
         // devices and would otherwise leak into the next user's exports.
-        // Does NOT emit to syncBus: the sign-out path revokes credentials
-        // before this fires, and a cloud-side 'project:delete' storm is
-        // not the intent.
-        set({
+        // Does NOT emit to syncBus: the sign-out path stops sync before
+        // this fires, and a cloud-side 'project:delete' storm is not the
+        // intent. Never written to `spert-data`, whatever the persist
+        // target (FX1, `resetWithoutPersisting`): it empties MEMORY only.
+        resetWithoutPersisting(['projects'], () => set({
           projects: [],
           sprints: [],
           viewingProjectId: null,
@@ -922,21 +927,19 @@ export const useProjectStore = create<ProjectState>()(
           cloudLoadError: null,
           projectRoles: {},
           cloudAccountId: '',
-        })
+        }))
         // Same rationale, one store over: the run record holds a previous
         // user's raw trial arrays, and the view-state map holds their target
-        // dates and percentile selections. Called from all three of this
-        // action's call sites — sign-out and both cloud→local switches — and
-        // through clearProjectsOnAccountChange (Brief 39).
+        // dates and percentile selections. ACCT26: called only by the account
+        // session's in-memory reset (`resetInMemory`, sessionSteps.ts), at every
+        // sign-out, a change of person and becoming signed in.
         useForecastResultsStore.getState().clearAll()
       },
 
-      // Brief 39, V1: another account is about to load in this browser. The
-      // project store's part of the sign-out clear — what one user may not see,
-      // the next account may not either. The caller (useCloudSync, at the start
-      // of the new account's sync) also discards the previous account's
-      // simulations and clears Export Attribution, as a sign-out does; the
-      // storage mode stays as it is (the new account is mid-load).
+      // Brief 39, V1: the project store's part of the sign-out clear, for
+      // another account about to load. ACCT26: no app code calls it now (the
+      // account session's reset, `resetInMemory`, covers a change of person);
+      // only its test does.
       clearProjectsOnAccountChange: () => get().clearProjectsOnSignOut(),
 
       setForecastInput: (projectId, field, value) =>
@@ -973,18 +976,9 @@ export const useProjectStore = create<ProjectState>()(
     }),
     {
       name: STORAGE_KEY,
-      storage: {
-        getItem: (name) => {
-          const value = storage.getItem(name)
-          return value ? JSON.parse(value) : null
-        },
-        setItem: (name, value) => {
-          storage.setItem(name, JSON.stringify(value))
-        },
-        removeItem: (name) => {
-          storage.removeItem(name)
-        },
-      },
+      // ACCT26 (v0.56.0): routed by the session, never by a mode. Signed out, `spert-data` is this browser's own
+      // store; restoring and signed in, the project store persists nowhere (persistTarget.ts, BUILD-SPEC §3).
+      storage: projectStorage as unknown as PersistStorage<ProjectState>,
       // Persist projects, sprints, and workspace reconciliation tokens
       partialize: (state) => ({
         projects: state.projects,

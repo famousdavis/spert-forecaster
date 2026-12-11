@@ -27,9 +27,7 @@ vi.mock('@/shared/providers/AuthProvider', () => ({
   useAuth: () => ({ user: mockAuthMode.user }),
 }))
 
-vi.mock('@/shared/hooks/useStorageMode', () => ({
-  useStorageMode: () => ({ mode: mockAuthMode.mode, setMode: vi.fn() }),
-}))
+vi.mock('@/features/account/lib/session-store', async (orig) => ({ ...(await orig<object>()), useAccountStatus: () => (mockAuthMode.mode === 'cloud' ? 'signedIn' : 'signedOut') }))
 
 vi.mock('@/shared/firebase/firestore-driver', () => ({
   loadOwnedProjectIds: vi.fn().mockResolvedValue(new Set()),

@@ -12,6 +12,8 @@ import { render } from '@testing-library/react'
 
 import { AboutTab } from './AboutTab'
 import { APP_VERSION } from '@/shared/constants'
+import { aboutHeldText, aboutUntilSignInText, aboutWhenSignedInText, plainText } from '@/shared/lib/spert-account'
+import { FC_WORDS } from '@/features/account/lib/words'
 
 beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(2026, 5, 15)) })
 afterAll(() => vi.useRealTimers())
@@ -21,6 +23,13 @@ const text = (el: Element) => {
   c.querySelectorAll('.sf-sr').forEach((s) => s.remove())
   return (c.textContent ?? '').replace(/\s+/g, ' ').trim()
 }
+
+const DATA_FIRST =
+  "Until you sign in, SPERT® Forecaster keeps your projects in this browser, on this device, and sends them to no server except through Connect AI, while an assistant is connected. Clearing this site's data deletes them, so export a backup from time to time."
+const DATA_SECOND =
+  "When you sign in, with Google or with a Microsoft work or school account, SPERT® Forecaster shows and saves the projects in your account in Google Firebase, over encrypted (HTTPS) connections, and you can open them on any device and share them with other people. The projects already in this browser stay here until you move them into your account, and signing out shows them. Your account's projects need a connection. Export a backup before you lose access to a work or school account."
+const DATA_HELD =
+  'Projects you saved in this browser while signed in are kept for your account, and appear only when you sign in.'
 
 const EXPECTED: [string, string[]][] = [
   ['What is SPERT® Forecaster?', [
@@ -43,10 +52,9 @@ const EXPECTED: [string, string[]][] = [
   ['Guides', [
     'More help in the Help Center ↗',
   ]],
-  ['Your data and storage', [
-    "Unless you sign in and choose cloud storage, SPERT® Forecaster keeps your projects in this browser, on this device, and sends them to no server except through Connect AI, while an assistant is connected. Clearing this site's data deletes them, so export a backup from time to time.",
-    'If you sign in, with Google or with a Microsoft work or school account, and choose cloud storage, your projects are saved to your account in Google Firebase, over encrypted (HTTPS) connections. You can then open them on any device and share them with other people.',
-  ]],
+  // ACCT26 (ACCOUNT-CONTRACT §11.3, Appendix A): the two approved paragraphs, Forecaster's words, with Connect AI's
+  // clause, then the held paragraph: Forecaster holds old stores' records and unsent changes for an account (D24).
+  ['Your data and storage', [DATA_FIRST, DATA_SECOND, DATA_HELD]],
   ['Version and license', [
     `Version ${APP_VERSION} · What's new`,
     'Created by William W. Davis, MSPM, PMP · Source code on GitHub ↗',
@@ -82,6 +90,23 @@ describe('the About page’s words (v0.54.0)', () => {
       li.querySelector('a.sf-guide-open .sf-sr')?.textContent,
     ])
     expect(rows).toEqual(GUIDE_ROWS)
+  })
+
+  it('the literal data paragraphs are the module\'s words for Forecaster (re-pinned from spert-account.ts, ACCT26)', () => {
+    expect([plainText(aboutUntilSignInText(FC_WORDS, true)), plainText(aboutWhenSignedInText(FC_WORDS)), aboutHeldText(FC_WORDS)])
+      .toEqual([DATA_FIRST, DATA_SECOND, DATA_HELD])
+  })
+
+  it('carries the held paragraph third in "Your data and storage", after the two shared ones (§11.3, FX10)', () => {
+    const { container } = render(<AboutTab />)
+    const data = [...container.querySelectorAll('.sf-about > section')]
+      .find((s) => s.querySelector(':scope > h2')?.textContent === 'Your data and storage')!
+    const paras = [...data.querySelectorAll(':scope > p')]
+    expect(paras.map(text)).toEqual([DATA_FIRST, DATA_SECOND, DATA_HELD])
+    // Every mark in the section is the frame's inline mark, never the brand title's raised one.
+    const marks = [...data.querySelectorAll('.sf-mark')]
+    expect(marks.length).toBeGreaterThan(0)
+    expect(marks.every((m) => m.classList.contains('sf-mark--inline'))).toBe(true)
   })
 
   it('bolds nothing: no list item here opens with a label (William, 2026-11-27), and the running text stays plain', () => {

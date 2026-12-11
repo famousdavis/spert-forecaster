@@ -45,10 +45,12 @@ interface ProjectColorButtonProps {
   open: boolean
   buttonRef: RefObject<HTMLButtonElement | null>
   onOpenChange: (open: boolean) => void
+  /** ACCT26: signed in, read-only until the account's settings have been read. */
+  disabled?: boolean
 }
 
 /** The Tile color button, named with the project (D11): "Tile color for Alpha: Blue". */
-export function ProjectColorButton({ projectName, color, open, buttonRef, onOpenChange }: ProjectColorButtonProps) {
+export function ProjectColorButton({ projectName, color, open, buttonRef, onOpenChange, disabled = false }: ProjectColorButtonProps) {
   const choice = choiceOf(color)
   return (
     <button
@@ -59,6 +61,7 @@ export function ProjectColorButton({ projectName, color, open, buttonRef, onOpen
       title="Tile color"
       aria-haspopup="dialog"
       aria-expanded={open}
+      disabled={disabled}
       // While open, a press here must not move focus: the blur would close the popover and the
       // click would open it again.
       onMouseDown={(e) => {

@@ -25,7 +25,7 @@ import { ProjectsTab } from './ProjectsTab'
 import { useImportState } from '../hooks/useImportState'
 import { useImportFocusReturn } from '../hooks/useImportFocusReturn'
 import { useProjectStore } from '@/shared/state/project-store'
-import { useStorageModeStore } from '@/shared/state/storage-mode-store'
+import { useSessionStore } from '@/features/account/lib/session-store'
 import type { Project } from '@/shared/types'
 
 const T = '2026-01-01T00:00:00.000Z'
@@ -35,7 +35,7 @@ const ABC = [project('a', 'Alpha'), project('b', 'Bravo'), project('c', 'Charlie
 afterEach(() => {
   cleanup()
   useProjectStore.setState({ projects: [], sprints: [], projectRoles: {}, cloudDataLoaded: false })
-  useStorageModeStore.setState({ mode: 'local' })
+  useSessionStore.setState({ status: 'signedOut', uid: null })
 })
 
 const preview = () => screen.queryByRole('region', { name: 'Review import' })
@@ -44,7 +44,7 @@ const focused = () => document.activeElement
 
 /** The Projects tab with a workspace file (Export All of ABC) waiting in the preview. */
 async function withPreview() {
-  useStorageModeStore.setState({ mode: 'local' })
+  useSessionStore.setState({ status: 'signedOut', uid: null })
   useProjectStore.setState({ projects: ABC, sprints: [], cloudDataLoaded: false, projectRoles: {} })
   const file = JSON.stringify(useProjectStore.getState().exportData())
   let importState: ReturnType<typeof useImportState> | null = null

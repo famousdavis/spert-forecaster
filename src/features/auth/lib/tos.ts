@@ -73,6 +73,48 @@ export async function checkFirestoreTos(
 }
 
 /**
+ * The acceptance record's state for the Terms check (ACCT26 §9.1, O8): `'unreadable'` when the read fails (offline, a
+ * terminated instance's `aborted`), which the check lets through. Never throws.
+ */
+export async function readTosAcceptance(uid: string): Promise<'current' | 'not-current' | 'unreadable'> {
+  if (!db) return 'unreadable'
+  try {
+    const snap = await getDoc(doc(db, 'users', uid))
+    if (!snap.exists()) return 'not-current'
+    return snap.data().tosVersion === TOS_VERSION ? 'current' : 'not-current'
+  } catch (err) {
+    console.error('[spert-account] the Terms record could not be read; letting through (O8):', err instanceof Error ? err.message : 'unknown')
+    return 'unreadable'
+  }
+}
+
+/**
+ * The acceptance record, read-before-write as `writeToSAcceptance`, but REJECTING on failure and caching nothing
+ * (ACCT26 §6.3, -06): the caller keeps `tosPending` for a retry, and the stored acceptance is never written by a write
+ * that settles after its session ended.
+ */
+export async function writeToSAcceptanceOrThrow(uid: string, authProvider: string): Promise<void> {
+  if (!db) return
+  const ref = doc(db, 'users', uid)
+  const snap = await getDoc(ref)
+  if (!snap.exists()) {
+    await setDoc(ref, {
+      acceptedAt: serverTimestamp(),
+      tosVersion: TOS_VERSION,
+      privacyPolicyVersion: PRIVACY_VERSION,
+      appId: TOS_APP_ID,
+      authProvider,
+    })
+  } else if (snap.data().tosVersion !== TOS_VERSION) {
+    await setDoc(
+      ref,
+      { acceptedAt: serverTimestamp(), tosVersion: TOS_VERSION, privacyPolicyVersion: PRIVACY_VERSION, authProvider },
+      { merge: true },
+    )
+  }
+}
+
+/**
  * Write ToS acceptance record to Firestore using read-before-write pattern.
  *
  * a) Document missing → full write including appId

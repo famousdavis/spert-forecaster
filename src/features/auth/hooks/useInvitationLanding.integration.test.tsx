@@ -26,9 +26,6 @@ vi.mock('@/shared/providers/AuthProvider', () => ({
 vi.mock('@/shared/state/project-store', () => ({
   useProjectStore: { getState: () => ({ projects: [] }) },
 }))
-vi.mock('@/shared/state/storage-mode-store', () => ({
-  useStorageModeStore: { getState: () => ({ setMode: vi.fn() }) },
-}))
 vi.mock('@/lib/feature-flags', () => ({ INVITATIONS_ENABLED: true }))
 vi.mock('@/shared/firebase/config', () => ({ functionsInstance: {} }))
 vi.mock('@/shared/firebase/callables', () => ({ callClaimPendingInvitations: H.call }))

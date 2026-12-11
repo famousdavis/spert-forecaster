@@ -158,7 +158,7 @@ describe('crosslink receiver — the hold queue', () => {
   it('EXPIRES a hold to a NACK the sender is still listening for', () => {
     const held = reduceReceiver(announced(), message({ ready: false })).state
     const expiry = held.held!.expiresAt
-    const { state, effect } = reduceReceiver(held, { type: 'tick', now: expiry })
+    const { state, effect } = reduceReceiver(held, { type: 'tick', now: expiry, ready: false })
     expect(effect).toMatchObject({ type: 'nack' })
     expect(state.held).toBeNull()
     // The whole point of the margin: expiry lands BEFORE the sender gives up, so the refusal
@@ -202,8 +202,16 @@ describe('crosslink receiver — the hold queue', () => {
     expect(review.effect).toEqual({ type: 'ack', origin: SENDER, didApply: false })
   })
 
+  it('ACCT26 F4: a tick drains a held offer only when it carries readiness (known-bad: every tick counted as ready)', () => {
+    const held = reduceReceiver(announced(), message({ ready: false })).state
+    const notReady = reduceReceiver(held, { type: 'tick', now: NOW + 250, ready: false })
+    expect([notReady.effect, notReady.state.held !== null]).toEqual([{ type: 'none' }, true])
+    const ready = reduceReceiver(notReady.state, { type: 'tick', now: NOW + 500, ready: true })
+    expect(ready.effect).toMatchObject({ type: 'ingest', exportText: '{"projects":[]}' })
+  })
+
   it('does nothing on a tick with nothing held', () => {
-    expect(reduceReceiver(announced(), { type: 'tick', now: NOW }).effect).toEqual({ type: 'none' })
+    expect(reduceReceiver(announced(), { type: 'tick', now: NOW, ready: true }).effect).toEqual({ type: 'none' })
   })
 })
 

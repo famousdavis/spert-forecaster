@@ -92,7 +92,10 @@ export function firestoreDocToSprints(doc: FirestoreProjectDoc): Sprint[] {
   return doc.sprints || []
 }
 
-/** Convert Zustand settings to Firestore settings doc (strips local-only fields). */
+/**
+ * Convert Zustand settings to Firestore settings doc (strips per-device fields). ACCT26: Export Attribution is the
+ * account's while signed in, and travels with the seven.
+ */
 export function settingsToFirestoreDoc(settings: {
   autoRecalculate: boolean
   trialCount: number
@@ -101,6 +104,8 @@ export function settingsToFirestoreDoc(settings: {
   defaultCustomPercentile2: number
   defaultResultsPercentiles: number[]
   distributionsEnabled: DistributionType[]
+  exportName?: string
+  exportId?: string
 }): FirestoreSettingsDoc {
   return {
     autoRecalculate: settings.autoRecalculate,
@@ -110,6 +115,8 @@ export function settingsToFirestoreDoc(settings: {
     defaultCustomPercentile2: settings.defaultCustomPercentile2,
     defaultResultsPercentiles: settings.defaultResultsPercentiles,
     distributionsEnabled: settings.distributionsEnabled,
+    ...(typeof settings.exportName === 'string' ? { exportName: settings.exportName } : {}),
+    ...(typeof settings.exportId === 'string' ? { exportId: settings.exportId } : {}),
   }
 }
 

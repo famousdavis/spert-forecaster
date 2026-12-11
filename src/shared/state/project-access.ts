@@ -10,24 +10,17 @@
 // document's `owner` and `members` (useCloudSync), held in the project store's
 // transient `projectRoles` map, never persisted and never written.
 
-import type { StorageMode } from '@/shared/firebase/types'
-import { NON_OWNER_DELETE_TEXT, NOT_IN_CLOUD_SAVE_TEXT, VIEW_ONLY_SAVE_TEXT } from '@/shared/firebase/firestore-errors'
-import { useStorageModeStore } from './storage-mode-store'
+import { NON_OWNER_DELETE_TEXT, VIEW_ONLY_SAVE_TEXT } from '@/shared/firebase/firestore-errors'
+import { useSessionStore } from '@/features/account/lib/session-store'
 
 /** The signed-in user's role on one project in a cloud view. */
 export type CloudRole = 'owner' | 'editor' | 'viewer'
 
 /**
- * What the app lets the user do to one project.
- *
- * `not-in-cloud`: the store holds the project, but no cloud view for this
- * account contains it, and this browser is not creating it. Brief 40's
- * zero-project guard keeps such projects after a load that found nothing: a
- * share removed while the user was away, a project deleted on another device,
- * or one made while signed out. Changes to it cannot be saved, so it is read
- * only; it can still be exported and cloned.
+ * What the app lets the user do to one project. ACCT26 (v0.56.0) removed `not-in-cloud`: signed in, the store holds
+ * only the account's projects (the zero-project guard that kept this browser's projects in an account's view is gone).
  */
-export type ProjectAccess = CloudRole | 'not-in-cloud'
+export type ProjectAccess = CloudRole
 
 /**
  * The role a cloud document gives `uid`. Owner wins over any `members` entry.
@@ -44,21 +37,20 @@ export function roleFromDoc(doc: { owner?: unknown; members?: unknown }, uid: st
 /**
  * The access the app grants to one project.
  *
- * - Local mode: full access (`owner`); there are no roles.
- * - Cloud mode before the first cloud load has succeeded: `owner` too. The
- *   project tabs are behind the loading panel, and Brief 40's hold keeps every
- *   project write in this browser. This also covers cloud mode signed out,
- *   which syncs nothing.
- * - Cloud mode, loaded: the project's entry — its role in the latest cloud
- *   view, or `not-in-cloud`. A project with NO entry is one this browser is
- *   creating and no cloud view contains yet: `owner`.
+ * - Signed out (and restoring): full access (`owner`); there are no roles (ACCT26).
+ * - Signed in before the account's first load has succeeded: `owner` too. The
+ *   project tabs are behind the loading state, and Brief 40's hold keeps every
+ *   project write unsent.
+ * - Signed in, loaded: the project's entry — its role in the latest view. A
+ *   project with NO entry is one this browser is creating and no view contains
+ *   yet: `owner`.
  */
 export function resolveAccess(s: {
-  mode: StorageMode
+  signedIn: boolean
   cloudDataLoaded: boolean
   entry: ProjectAccess | undefined
 }): ProjectAccess {
-  if (s.mode !== 'cloud' || !s.cloudDataLoaded) return 'owner'
+  if (!s.signedIn || !s.cloudDataLoaded) return 'owner'
   return s.entry ?? 'owner'
 }
 
@@ -72,16 +64,14 @@ export const canDeleteProject = (access: ProjectAccess): boolean => access === '
  * May be offered Leave project (A-01): a member who is not the owner. `access` is the role
  * roleFromDoc derived from the document's `owner` FIELD and `members`, so an entry in `members`
  * reading 'owner' never makes this false, and the owner field always does. Never for
- * `not-in-cloud`, nor for a project with no entry (one this browser is creating). The caller also
- * requires cloud mode, a signed-in user and a first cloud load that has succeeded.
+ * a project with no entry (one this browser is creating). The caller also requires a settled
+ * signed-in session and an account load that has succeeded.
  */
 export const canLeaveProject = (access: ProjectAccess | undefined): boolean => access === 'editor' || access === 'viewer'
 
 /**
  * Holding this project blocks Replace all: a Replace all would delete it, and
- * the cloud refuses that to anyone but its owner. A `not-in-cloud` project does
- * not block it — the import never sends a delete for a project no cloud view
- * for this account contains.
+ * the cloud refuses that to anyone but its owner.
  */
 export const blocksReplaceAll = (access: ProjectAccess): boolean => access === 'editor' || access === 'viewer'
 
@@ -91,7 +81,7 @@ export function accessFromState(
   projectId: string,
 ): ProjectAccess {
   return resolveAccess({
-    mode: useStorageModeStore.getState().mode,
+    signedIn: useSessionStore.getState().status === 'signedIn',
     cloudDataLoaded: state.cloudDataLoaded,
     entry: state.projectRoles[projectId],
   })
@@ -121,11 +111,6 @@ export function replaceAllBlockedIn(state: {
 export const REPLACE_ALL_SHARED_TEXT =
   "Replace all data isn't available while your list includes projects shared with you: it would delete them, and only their owners can. Choose Merge into workspace instead."
 
-// Owner-approved wording (Brief 39 §7, G4, 2026-10-08). The one refusal the
-// store's guard has of its own: no delete is ever sent for a project no cloud
-// view of this account contains, so the cloud has no refusal text for it.
-export const NOT_IN_CLOUD_DELETE_TEXT = "The project wasn't deleted — this project isn't in your cloud account."
-
 /**
  * What the store's guard says when it refuses a user's change (Brief 39, V2):
  * the click raced a role change and reached a control the UI had not yet
@@ -135,6 +120,6 @@ export const NOT_IN_CLOUD_DELETE_TEXT = "The project wasn't deleted — this pro
  * each: a refusal reads the same whether the guard or the cloud made it.
  */
 export function guardRefusalText(change: 'edit' | 'delete', access: ProjectAccess): string {
-  if (change === 'delete') return access === 'not-in-cloud' ? NOT_IN_CLOUD_DELETE_TEXT : NON_OWNER_DELETE_TEXT
-  return access === 'not-in-cloud' ? NOT_IN_CLOUD_SAVE_TEXT : VIEW_ONLY_SAVE_TEXT
+  void access
+  return change === 'delete' ? NON_OWNER_DELETE_TEXT : VIEW_ONLY_SAVE_TEXT
 }

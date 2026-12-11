@@ -1,0 +1,162 @@
+{
+  "release": "v0.24.1",
+  "sha": "2afc24f70aba355919dc713f34f43013ad9dbd91",
+  "state": "the stuck-mode era: a cloud user (uid-alice) signed out; spert-storage-mode stays cloud, spert-data keeps the account view, the Terms acceptance stays (v0.24.1 sign-out cleared nothing)",
+  "how": "As v0241-cloud-to-local-kept-view up to the cloud load after the reload; then clicked \"Sign out\" in StorageModeSection -> AuthProvider.handleSignOut -> faked signOut reported null -> setUser(null); useCloudSync tore down; unmounted. Faked edges (edges.ts): firebase/auth onAuthStateChanged; @/shared/firebase/auth signInWithGoogle/checkRedirectResult/signOut; firebase/firestore doc/getDoc/setDoc/serverTimestamp (tos.ts); firestore-driver network functions (loadProjects, loadSettings, subscribeToUserProjects, upsertProfile, saves) against an in-memory synthetic server. Server docs built with projectToFirestoreDoc of this release.",
+  "script": "capture/v0.24.1/src/__capture__/v0241-signout-stuck-cloud-mode.capture.test.tsx",
+  "edgeCalls": [
+    "auth:checkRedirectResult",
+    "auth:onAuthStateChanged(null)",
+    "auth:signInWithGoogle",
+    "auth:onAuthStateChanged(uid-alice)",
+    "sdk:getDoc(users/uid-alice)",
+    "sdk:setDoc(users/uid-alice)",
+    "auth:checkRedirectResult",
+    "auth:onAuthStateChanged(uid-alice)",
+    "driver:upsertProfile(uid-alice)",
+    "driver:loadProjects(uid-alice)",
+    "driver:loadSettings(uid-alice)",
+    "driver:subscribeToUserProjects(uid-alice)",
+    "auth:signOut",
+    "auth:onAuthStateChanged(null)",
+    "driver:flushPendingSaves()"
+  ],
+  "localStorage": {
+    "spert-data": "{\"state\":{\"projects\":[{\"id\":\"5916a7bf-528f-4bce-9f1d-ec4fd4ccae5e\",\"name\":\"Orchard Mobile App\",\"unitOfMeasure\":\"story points\",\"sprintCadenceWeeks\":2,\"firstSprintStartDate\":\"2026-08-03\",\"productivityAdjustments\":[],\"milestones\":[],\"createdAt\":\"2026-12-10T22:08:02.902Z\",\"updatedAt\":\"2026-12-10T22:08:02.902Z\"},{\"id\":\"6abe2fa8-b8f0-4896-904d-0589cceddbcc\",\"name\":\"Lighthouse Billing\",\"unitOfMeasure\":\"story points\",\"sprintCadenceWeeks\":2,\"firstSprintStartDate\":\"2026-08-03\",\"productivityAdjustments\":[],\"milestones\":[],\"createdAt\":\"2026-12-10T22:08:02.902Z\",\"updatedAt\":\"2026-12-10T22:08:02.902Z\"},{\"id\":\"9b740bf9-b32b-43e2-92ec-42e2a3fa6cdc\",\"name\":\"Shared Kiln Scheduler\",\"unitOfMeasure\":\"story points\",\"sprintCadenceWeeks\":2,\"firstSprintStartDate\":\"2026-08-03\",\"productivityAdjustments\":[],\"milestones\":[],\"createdAt\":\"2026-12-10T22:08:02.902Z\",\"updatedAt\":\"2026-12-10T22:08:02.902Z\"}],\"sprints\":[{\"id\":\"53cf5356-1a8c-4912-a8a0-a934aa4ae18b\",\"projectId\":\"5916a7bf-528f-4bce-9f1d-ec4fd4ccae5e\",\"sprintNumber\":1,\"sprintStartDate\":\"2026-08-03\",\"sprintFinishDate\":\"2026-08-14\",\"doneValue\":20,\"includedInForecast\":true,\"createdAt\":\"2026-12-10T22:08:02.902Z\",\"updatedAt\":\"2026-12-10T22:08:02.902Z\"},{\"id\":\"628a5fda-f030-4c5d-a5cf-0983a333e566\",\"projectId\":\"5916a7bf-528f-4bce-9f1d-ec4fd4ccae5e\",\"sprintNumber\":2,\"sprintStartDate\":\"2026-08-17\",\"sprintFinishDate\":\"2026-08-28\",\"doneValue\":21,\"includedInForecast\":true,\"createdAt\":\"2026-12-10T22:08:02.902Z\",\"updatedAt\":\"2026-12-10T22:08:02.902Z\"},{\"id\":\"0ef6b93f-dc8a-4b21-b329-c6481aaf5c3b\",\"projectId\":\"5916a7bf-528f-4bce-9f1d-ec4fd4ccae5e\",\"sprintNumber\":3,\"sprintStartDate\":\"2026-08-31\",\"sprintFinishDate\":\"2026-09-11\",\"doneValue\":22,\"includedInForecast\":true,\"createdAt\":\"2026-12-10T22:08:02.902Z\",\"updatedAt\":\"2026-12-10T22:08:02.902Z\"},{\"id\":\"30b37f41-5c18-4db4-9c6c-09002c8935e4\",\"projectId\":\"6abe2fa8-b8f0-4896-904d-0589cceddbcc\",\"sprintNumber\":1,\"sprintStartDate\":\"2026-08-03\",\"sprintFinishDate\":\"2026-08-14\",\"doneValue\":20,\"includedInForecast\":true,\"createdAt\":\"2026-12-10T22:08:02.902Z\",\"updatedAt\":\"2026-12-10T22:08:02.902Z\"},{\"id\":\"c99aa226-0b90-4d89-b26e-900d76cf49ee\",\"projectId\":\"6abe2fa8-b8f0-4896-904d-0589cceddbcc\",\"sprintNumber\":2,\"sprintStartDate\":\"2026-08-17\",\"sprintFinishDate\":\"2026-08-28\",\"doneValue\":21,\"includedInForecast\":true,\"createdAt\":\"2026-12-10T22:08:02.902Z\",\"updatedAt\":\"2026-12-10T22:08:02.902Z\"},{\"id\":\"a7f4f947-7dc1-4bd6-835a-b33e51b31ad0\",\"projectId\":\"9b740bf9-b32b-43e2-92ec-42e2a3fa6cdc\",\"sprintNumber\":1,\"sprintStartDate\":\"2026-08-03\",\"sprintFinishDate\":\"2026-08-14\",\"doneValue\":20,\"includedInForecast\":true,\"createdAt\":\"2026-12-10T22:08:02.902Z\",\"updatedAt\":\"2026-12-10T22:08:02.902Z\"},{\"id\":\"4bcf17fb-b45b-41dc-82c7-e73241a9838a\",\"projectId\":\"9b740bf9-b32b-43e2-92ec-42e2a3fa6cdc\",\"sprintNumber\":2,\"sprintStartDate\":\"2026-08-17\",\"sprintFinishDate\":\"2026-08-28\",\"doneValue\":21,\"includedInForecast\":true,\"createdAt\":\"2026-12-10T22:08:02.902Z\",\"updatedAt\":\"2026-12-10T22:08:02.902Z\"}],\"_originRef\":\"\",\"_changeLog\":[]},\"version\":0}",
+    "spert-settings": "{\"state\":{\"autoRecalculate\":true,\"trialCount\":20000,\"defaultChartFontSize\":\"medium\",\"defaultCustomPercentile\":85,\"defaultCustomPercentile2\":50,\"defaultResultsPercentiles\":[10,20,50,80,90],\"exportName\":\"\",\"exportId\":\"\",\"suppressLocalStorageWarning\":false,\"_isCloudUpdate\":false},\"version\":0}",
+    "spert-storage-mode": "cloud",
+    "spert_tos_accepted_version": "04-05-2026"
+  },
+  "syntheticServerProjects": {
+    "5916a7bf-528f-4bce-9f1d-ec4fd4ccae5e": {
+      "name": "Orchard Mobile App",
+      "unitOfMeasure": "story points",
+      "sprintCadenceWeeks": 2,
+      "firstSprintStartDate": "2026-08-03",
+      "productivityAdjustments": [],
+      "milestones": [],
+      "sprints": [
+        {
+          "id": "53cf5356-1a8c-4912-a8a0-a934aa4ae18b",
+          "projectId": "5916a7bf-528f-4bce-9f1d-ec4fd4ccae5e",
+          "sprintNumber": 1,
+          "sprintStartDate": "2026-08-03",
+          "sprintFinishDate": "2026-08-14",
+          "doneValue": 20,
+          "includedInForecast": true,
+          "createdAt": "2026-12-10T22:08:02.902Z",
+          "updatedAt": "2026-12-10T22:08:02.902Z"
+        },
+        {
+          "id": "628a5fda-f030-4c5d-a5cf-0983a333e566",
+          "projectId": "5916a7bf-528f-4bce-9f1d-ec4fd4ccae5e",
+          "sprintNumber": 2,
+          "sprintStartDate": "2026-08-17",
+          "sprintFinishDate": "2026-08-28",
+          "doneValue": 21,
+          "includedInForecast": true,
+          "createdAt": "2026-12-10T22:08:02.902Z",
+          "updatedAt": "2026-12-10T22:08:02.902Z"
+        },
+        {
+          "id": "0ef6b93f-dc8a-4b21-b329-c6481aaf5c3b",
+          "projectId": "5916a7bf-528f-4bce-9f1d-ec4fd4ccae5e",
+          "sprintNumber": 3,
+          "sprintStartDate": "2026-08-31",
+          "sprintFinishDate": "2026-09-11",
+          "doneValue": 22,
+          "includedInForecast": true,
+          "createdAt": "2026-12-10T22:08:02.902Z",
+          "updatedAt": "2026-12-10T22:08:02.902Z"
+        }
+      ],
+      "createdAt": "2026-12-10T22:08:02.902Z",
+      "updatedAt": "2026-12-10T22:08:02.902Z",
+      "owner": "uid-alice",
+      "members": {},
+      "_originRef": "f6c42da9-2660-4140-b821-46e5bc4001c8",
+      "_changeLog": [],
+      "schemaVersion": 1
+    },
+    "6abe2fa8-b8f0-4896-904d-0589cceddbcc": {
+      "name": "Lighthouse Billing",
+      "unitOfMeasure": "story points",
+      "sprintCadenceWeeks": 2,
+      "firstSprintStartDate": "2026-08-03",
+      "productivityAdjustments": [],
+      "milestones": [],
+      "sprints": [
+        {
+          "id": "30b37f41-5c18-4db4-9c6c-09002c8935e4",
+          "projectId": "6abe2fa8-b8f0-4896-904d-0589cceddbcc",
+          "sprintNumber": 1,
+          "sprintStartDate": "2026-08-03",
+          "sprintFinishDate": "2026-08-14",
+          "doneValue": 20,
+          "includedInForecast": true,
+          "createdAt": "2026-12-10T22:08:02.902Z",
+          "updatedAt": "2026-12-10T22:08:02.902Z"
+        },
+        {
+          "id": "c99aa226-0b90-4d89-b26e-900d76cf49ee",
+          "projectId": "6abe2fa8-b8f0-4896-904d-0589cceddbcc",
+          "sprintNumber": 2,
+          "sprintStartDate": "2026-08-17",
+          "sprintFinishDate": "2026-08-28",
+          "doneValue": 21,
+          "includedInForecast": true,
+          "createdAt": "2026-12-10T22:08:02.902Z",
+          "updatedAt": "2026-12-10T22:08:02.902Z"
+        }
+      ],
+      "createdAt": "2026-12-10T22:08:02.902Z",
+      "updatedAt": "2026-12-10T22:08:02.902Z",
+      "owner": "uid-alice",
+      "members": {},
+      "_originRef": "1f36c284-c025-4974-a823-d561c20f499f",
+      "_changeLog": [],
+      "schemaVersion": 1
+    },
+    "9b740bf9-b32b-43e2-92ec-42e2a3fa6cdc": {
+      "name": "Shared Kiln Scheduler",
+      "unitOfMeasure": "story points",
+      "sprintCadenceWeeks": 2,
+      "firstSprintStartDate": "2026-08-03",
+      "productivityAdjustments": [],
+      "milestones": [],
+      "sprints": [
+        {
+          "id": "a7f4f947-7dc1-4bd6-835a-b33e51b31ad0",
+          "projectId": "9b740bf9-b32b-43e2-92ec-42e2a3fa6cdc",
+          "sprintNumber": 1,
+          "sprintStartDate": "2026-08-03",
+          "sprintFinishDate": "2026-08-14",
+          "doneValue": 20,
+          "includedInForecast": true,
+          "createdAt": "2026-12-10T22:08:02.902Z",
+          "updatedAt": "2026-12-10T22:08:02.902Z"
+        },
+        {
+          "id": "4bcf17fb-b45b-41dc-82c7-e73241a9838a",
+          "projectId": "9b740bf9-b32b-43e2-92ec-42e2a3fa6cdc",
+          "sprintNumber": 2,
+          "sprintStartDate": "2026-08-17",
+          "sprintFinishDate": "2026-08-28",
+          "doneValue": 21,
+          "includedInForecast": true,
+          "createdAt": "2026-12-10T22:08:02.902Z",
+          "updatedAt": "2026-12-10T22:08:02.902Z"
+        }
+      ],
+      "createdAt": "2026-12-10T22:08:02.902Z",
+      "updatedAt": "2026-12-10T22:08:02.902Z",
+      "owner": "uid-bob",
+      "members": {
+        "uid-alice": "editor"
+      },
+      "_originRef": "db8189a5-03f3-4f97-9884-3cc76064f82c",
+      "_changeLog": [],
+      "schemaVersion": 1
+    }
+  }
+}
