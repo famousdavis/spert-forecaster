@@ -10,7 +10,7 @@ vi.mock('@/shared/firebase/config', async () => (await import('./acctFake')).con
 
 import { fake, PROJECTS, SETTINGS, browserProjects, lsEntries, project, seedBrowser, seedBrowserSettings, sprint } from './acctFake'
 import { closeResult, moveItems, retryPendingMoves } from '../lib/upload'
-import { listCandidates } from '../lib/perAccount'
+import { listCandidates, runPerAccountPhase } from '../lib/perAccount'
 import { getRecord, putRecord } from '../lib/records'
 import { endSession } from '../lib/sessionEnd'
 import { withAccountLock } from '../lib/lock'
@@ -26,6 +26,7 @@ const ALLOWLIST = ['name', 'unitOfMeasure', 'sprintCadenceWeeks', 'projectStartD
   'productivityAdjustments', 'milestones', 'sprints', 'createdAt', 'updatedAt', 'owner', 'members', '_originRef', '_changeLog', 'schemaVersion']
 const created = () => fake.state.creates.map((p) => p.slice(PROJECTS.length + 1))
 const listing = () => listCandidates(UID, fake.rows())
+const phase = () => runPerAccountPhase({ uid: UID, rows: fake.rows(), settledByRestoreWithHint: false, inviteTokenPresent: false })
 const editBrowser = (name: string) => seedBrowser([{ ...P, name, updatedAt: '2026-12-01T00:00:00.000Z' }], S)
 
 beforeEach(() => {
@@ -99,7 +100,7 @@ describe('I7: one account project per browser project with unchanged content', (
     expect(created()).toHaveLength(1)
   })
 
-  it('interrupted after the create (pending): the retry finds it and never creates a second (D21: no result screen; the copy goes on a match)', async () => {
+  it('interrupted after the create (pending): the retry finds it and never creates a second (D21: no result screen; the retry removes the copy on a match)', async () => {
     fake.state.failSettingsReads = true
     await moveItems(UID, [{ src: 'local', id: 'p-local' }])
     expect([created().length, getRecord(UID, 'local', 'p-local')?.state]).toEqual([1, 'pending'])
@@ -107,16 +108,27 @@ describe('I7: one account project per browser project with unchanged content', (
     const retried = await retryPendingMoves(UID)
     expect(retried.map((r) => r.status)).toEqual(['moved'])
     expect([created().length, fake.state.updates]).toEqual([1, []])
-    await listing()
-    expect(browserProjects()).toEqual([])
+    // The retry itself resolved it (FX2: a later listing resolves nothing).
+    expect([browserProjects(), getRecord(UID, 'local', 'p-local')]).toEqual([[], null])
     expect(JSON.parse(localStorage.getItem('spert_acct:movedLine')!)).toMatchObject({ n: 1 })
   })
 
-  it('interrupted as moved with the copy present: the listing removes it only on a fingerprint match (R1)', async () => {
+  it('D21 on a mismatch: a resumed move whose browser copy was edited leaves it, a candidate again, and adds no moved line', async () => {
+    fake.state.failSettingsReads = true
+    await moveItems(UID, [{ src: 'local', id: 'p-local' }])
+    fake.state.failSettingsReads = false
+    editBrowser('Harbor, edited before the retry')
+    expect((await retryPendingMoves(UID)).map((r) => r.status)).toEqual(['moved'])
+    expect([browserProjects().map((p) => p.name), getRecord(UID, 'local', 'p-local')]).toEqual([['Harbor, edited before the retry'], null])
+    expect(localStorage.getItem('spert_acct:movedLine')).toBeNull()
+    expect((await listing()).candidates.map((c) => c.id)).toEqual(['p-local'])
+  })
+
+  it('interrupted as moved with the copy present: the next phase removes it only on a fingerprint match (R1)', async () => {
     const [r] = await moveItems(UID, [{ src: 'local', id: 'p-local' }])
     expect(r.status).toBe('moved')
     editBrowser('Harbor, edited in another tab')
-    const l = await listing()
+    const l = await phase()
     expect(browserProjects().map((p) => p.name)).toEqual(['Harbor, edited in another tab'])
     expect(getRecord(UID, 'local', 'p-local')).toBeNull()
     expect(l.candidates.map((c) => c.id)).toEqual(['p-local'])

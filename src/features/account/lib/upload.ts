@@ -16,6 +16,7 @@ import { moveSettingsWrite, type MaskedWrite } from './accountSettings'
 import { noteAccountSettingsWritten } from './accountSettingsRead'
 import { readItem, removeItem, type Item } from './items'
 import { withAccountLock } from './lock'
+import { holdOnPage, releaseFromPage } from './onResultScreen'
 import { addMovedLine, candidateKey, getRecord, listRecords, putRecord, removeRecord, type UploadRecord, type UploadSource } from './records'
 import { SESSION_ENDED, currentSessionEnd, sessionGeneration, untilSessionEnds } from './sessionEnd'
 
@@ -35,7 +36,11 @@ import { SESSION_ENDED, currentSessionEnd, sessionGeneration, untilSessionEnds }
  *    naming the browser id (W-Q3). Registered as a `move`, never holdable (I7).
  * 4. One masked settings write after a fresh server read (`accountSettings.ts`): colour and archive (P7), order (F6),
  *    the fills (W-Q4, W-Q2).
- * 5. `moved`. Nothing leaves this browser here: Close removes each moved item only on a fingerprint match (R1).
+ * 5. `moved`. Nothing leaves this browser here: the result screen's Close removes each moved item only on a
+ *    fingerprint match (R1), or keeps it ("Keep a copy in this browser"). Until Close no later listing resolves the
+ *    record or writes one for an item of this move (`onResultScreen.ts`, FX2); a page that dies, or a session that
+ *    ends, on the result screen leaves the `moved` record for the next per-account phase, which removes the copy on a
+ *    fingerprint match. A resumed move (P1's retry, below) has no result screen: the retry resolves it (D21).
  */
 
 export type MoveResult =
@@ -171,18 +176,42 @@ function context(uid: string, opts: MoveOptions): Ctx {
   }
 }
 
-/** Moves the ticked items, in the order given, one at a time, each under the lock. */
+/**
+ * Moves the ticked items, in the order given, one at a time, each under the lock. They are held on this page's result
+ * screen from now until `closeResult` (FX2).
+ */
 export async function moveItems(uid: string, items: readonly { src: UploadSource; id: string }[], opts: MoveOptions = {}): Promise<MoveResult[]> {
   const ctx = context(uid, opts)
+  holdOnPage(uid, items)
   const results: MoveResult[] = []
-  for (const { src, id } of items) results.push(await withAccountLock(uid, () => moveOne(ctx, src, id)))
+  try {
+    for (const { src, id } of items) results.push(await withAccountLock(uid, () => moveOne(ctx, src, id)))
+  } catch (e) {
+    releaseFromPage(uid, items) // no result screen will show
+    throw e
+  }
   return results
 }
 
 /**
+ * D21: a resumed move has no result screen, so the retry that completes it resolves its record at once, under the
+ * same lock: the browser copy goes ONLY on a fingerprint match (R1) and adds to the moved line; on a mismatch it stays,
+ * a candidate again. The record goes either way; no copy is kept.
+ */
+function resolveResumed(uid: string, src: UploadSource, id: string): void {
+  const rec = getRecord(uid, src, id)
+  if (rec?.state !== 'moved') return
+  const item = readItem(uid, src, id)
+  removeRecord(uid, src, id)
+  if (item && item.fp === rec.fp) {
+    removeItem(uid, src, id)
+    addMovedLine(1)
+  }
+}
+
+/**
  * P1's retry of this uid's `pending` records (§7.1 Interruptions), after the per-account phase (outside its lock). A
- * record whose item is gone is dropped. A resumed move has no result screen (D21): the next listing's step 2 removes
- * its browser copy on a fingerprint match.
+ * record whose item is gone is dropped. A resumed move is resolved as it completes (`resolveResumed`, D21).
  */
 export async function retryPendingMoves(uid: string, opts: MoveOptions = {}): Promise<MoveResult[]> {
   const ctx = context(uid, opts)
@@ -190,13 +219,15 @@ export async function retryPendingMoves(uid: string, opts: MoveOptions = {}): Pr
   for (const r of listRecords(uid)) {
     if (r.rec.state !== 'pending') continue
     const b: Base = { src: r.src, id: r.id, key: candidateKey(r.src, r.id), name: r.rec.name }
-    results.push(await withAccountLock(uid, () => {
-      if (getRecord(uid, r.src, r.id)?.state !== 'pending') return { status: 'skipped', ...b, why: 'changed-since-attempt' } as const
+    results.push(await withAccountLock(uid, async (): Promise<MoveResult> => {
+      if (getRecord(uid, r.src, r.id)?.state !== 'pending') return { status: 'skipped', ...b, why: 'changed-since-attempt' }
       if (!readItem(uid, r.src, r.id)) {
         removeRecord(uid, r.src, r.id)
         return failed(b, REASON_UNREADABLE)
       }
-      return moveOne(ctx, r.src, r.id)
+      const moved = await moveOne(ctx, r.src, r.id)
+      if (moved.status === 'moved') resolveResumed(uid, r.src, r.id)
+      return moved
     }))
   }
   return results
@@ -223,16 +254,21 @@ function closeOne(uid: string, r: Extract<MoveResult, { status: 'moved' }>, keep
 /**
  * The result screen's Close (§7.4). Each moved item leaves this browser ONLY on a fingerprint match (R1). With "Keep a
  * copy in this browser" ticked, each stays and its record becomes `kept`. Writes the moved line when any item left.
+ * Then the items leave this page's result screen (FX2).
  */
 export function closeResult(uid: string, results: readonly MoveResult[], keep: boolean): Promise<CloseOutcome> {
   return withAccountLock(uid, () => {
     const out: CloseOutcome = { removed: 0, kept: 0, stayed: 0 }
-    for (const r of results) {
-      if (r.status !== 'moved') continue
-      const what = closeOne(uid, r, keep)
-      if (what) out[what]++
+    try {
+      for (const r of results) {
+        if (r.status !== 'moved') continue
+        const what = closeOne(uid, r, keep)
+        if (what) out[what]++
+      }
+      if (out.removed > 0) addMovedLine(out.removed)
+    } finally {
+      releaseFromPage(uid, results)
     }
-    if (out.removed > 0) addMovedLine(out.removed)
     return out
   })
 }

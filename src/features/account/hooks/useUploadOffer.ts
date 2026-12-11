@@ -21,7 +21,8 @@ import { forgetTouched, touchedIds } from '../lib/touched'
  *
  * - The phase runs once per session, when the settle's server read of the account's rows arrives (the sync publishes
  *   it, K7); never while that read has not succeeded (§9.4). Each later snapshot re-lists the candidates over the
- *   latest rows (C-07). A result for a session no longer current is ignored (one load slot).
+ *   latest rows (C-07); a re-listing resolves no record, so a move's own snapshot never removes its browser copy
+ *   before the result screen's Close (K1, FX2). A result for a session no longer current is ignored (one load slot).
  * - The offer opens by itself (§7.2): D10 when the phase says so; after an interactive sign-in only for projects
  *   created or edited in this page while signed out, and for held unsent changes; never while an invitation token
  *   waits (the claim result shows first). Kept legacy rows never open it by themselves (C-12).

@@ -13,8 +13,8 @@ import { latestAccountRows } from './accountRows'
 /**
  * What runs once per signed-in settle, after the account's first load succeeded (ACCT26 BUILD-SPEC §5, §7; Step 1
  * §3.3): W-Q2's fill, the per-account phase, then P1's retry of this account's `pending` moves (outside the phase's
- * lock). A retry that moved something is followed by a new listing, whose step 2 removes the resumed move's browser
- * copy on a fingerprint match, with no result screen (D21).
+ * lock). The retry resolves each resumed move itself, with no result screen (D21: the browser copy goes on a
+ * fingerprint match); a retry that moved something is followed by a new listing, which resolves nothing (FX2).
  */
 
 /**

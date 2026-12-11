@@ -7,6 +7,7 @@ import { withAccountLock } from './lock'
 import type { AccountRows } from './accountRows'
 import { identifyLegacy } from './legacy'
 import { legacyItemsFrom, localItems, readItem, removeItem, unsentItems, type Item } from './items'
+import { isOnPage } from './onResultScreen'
 import { forgetMigrationIds, recognise, type Recognition } from './recognise'
 import {
   addMovedLine, candidateKey, getDismissed, getRecord, listRecords, pendingForAnyUid, putRecord, removeRecord,
@@ -19,10 +20,13 @@ import {
  * snapshot). The caller does not run it while that read has not succeeded (§9.4).
  *
  * 1. Recognise every browser project with no record for this uid (`recognise.ts`); a recognised one gets a `kept`
- *    record (its fingerprint now).
- * 2. Resolve this uid's records: a `moved` record whose item is present removes the item ONLY on a fingerprint match
- *    (R1; D21's resume ends here too) and adds to the moved line; on a mismatch the record goes and the item is a
- *    candidate again; an item gone drops its `moved` or `kept` record (P5); `pending` records go to the retry.
+ *    record (its fingerprint now). A later listing writes none for an item this page is moving or showing on its
+ *    result screen (`onResultScreen.ts`, FX2).
+ * 2. At the phase only (K1: "at the result screen's Close, or when it is resolved at load"), resolve this uid's
+ *    records: a `moved` record whose item is present removes the item ONLY on a fingerprint match (R1) and adds to the
+ *    moved line; on a mismatch the record goes and the item is a candidate again; an item gone drops its `moved` or
+ *    `kept` record (P5). A later listing resolves nothing: a `moved` record waits for its result screen's Close, or,
+ *    if that page died or its session ended, for the next phase. At every listing `pending` records go to the retry.
  * 3. Identify this uid's legacy records (`legacy.ts`).
  * 4. Candidates from the three sources alike (K4): readable; no `pending` record of ANY account; no unchanged `kept`
  *    record of this uid; not recognised. "May already be in your account" and dismissed ones are listed, uncounted.
@@ -63,21 +67,21 @@ export interface PhaseResult extends Listing {
 }
 
 /** Step 1. */
-function recordRecognised(uid: string, items: Item[], rows: AccountRows, originRef: string, now: number): Map<string, Recognition> {
+function recordRecognised(uid: string, items: Item[], rows: AccountRows, originRef: string, now: number, atPhase: boolean): Map<string, Recognition> {
   const found = new Map<string, Recognition>()
   for (const item of items) {
     if (getRecord(uid, item.src, item.id) !== null) continue
     const r = recognise(uid, item.project, item.sprints, rows, originRef)
     found.set(candidateKey(item.src, item.id), r)
-    if (r?.kind === 'recognised') {
+    if (r?.kind === 'recognised' && (atPhase || !isOnPage(uid, item.src, item.id))) {
       putRecord(uid, item.src, item.id, { accountId: r.accountId, at: now, fp: item.fp, state: 'kept', name: item.name })
     }
   }
   return found
 }
 
-/** Step 2. */
-function resolveRecords(uid: string, now: number): ListedRecord[] {
+/** Step 2: resolves only at the phase; every listing collects the `pending` records. */
+function resolveRecords(uid: string, now: number, atPhase: boolean): ListedRecord[] {
   const pending: ListedRecord[] = []
   let removed = 0
   for (const r of listRecords(uid)) {
@@ -85,6 +89,7 @@ function resolveRecords(uid: string, now: number): ListedRecord[] {
       pending.push(r)
       continue
     }
+    if (!atPhase) continue
     const item = readItem(uid, r.src, r.id)
     if (r.rec.state === 'moved' && item && item.fp === r.rec.fp) {
       removeItem(uid, r.src, r.id)
@@ -115,13 +120,13 @@ function toCandidates(uid: string, items: Item[], found: Map<string, Recognition
   return out
 }
 
-/** Steps 1–4, synchronously: the caller holds the account lock. */
-export function listCandidatesLocked(uid: string, rows: AccountRows, now: number = Date.now()): Listing {
+/** Steps 1–4, synchronously: the caller holds the account lock. Only the phase passes `atPhase`. */
+function listCandidatesLocked(uid: string, rows: AccountRows, now: number, atPhase: boolean): Listing {
   const first = localItems()
-  const found = recordRecognised(uid, first.items, rows, first.originRef, now)
-  const pending = resolveRecords(uid, now)
+  const found = recordRecognised(uid, first.items, rows, first.originRef, now, atPhase)
+  const pending = resolveRecords(uid, now, atPhase)
   const legacy = identifyLegacy(uid, rows)
-  const local = localItems() // again: step 2 may have removed items
+  const local = localItems() // again: step 2 may have removed items (at the phase)
   const unsent = unsentItems(uid)
   const candidates = toCandidates(uid, [...local.items, ...unsent.items, ...legacyItemsFrom(legacy.kept)], found)
   return {
@@ -132,9 +137,12 @@ export function listCandidatesLocked(uid: string, rows: AccountRows, now: number
   }
 }
 
-/** A candidate listing (each snapshot, after a move, after a dismissal), under the lock. */
-export function listCandidates(uid: string, rows: AccountRows, now?: number): Promise<Listing> {
-  return withAccountLock(uid, () => listCandidatesLocked(uid, rows, now))
+/**
+ * A candidate listing after the phase (each snapshot, after a move, after Close, after a dismissal), under the lock. It
+ * resolves no record (step 2), and writes none for an item this page is moving or showing on its result screen.
+ */
+export function listCandidates(uid: string, rows: AccountRows, now: number = Date.now()): Promise<Listing> {
+  return withAccountLock(uid, () => listCandidatesLocked(uid, rows, now, false))
 }
 
 /**
@@ -155,7 +163,7 @@ function d10(input: PhaseInput, candidates: readonly Candidate[]): 'd10' | null 
 export function runPerAccountPhase(input: PhaseInput): Promise<PhaseResult> {
   const { uid } = input
   return withAccountLock(uid, () => {
-    const listing = listCandidatesLocked(uid, input.rows, input.now)
+    const listing = listCandidatesLocked(uid, input.rows, input.now ?? Date.now(), true)
     const openOffer = d10(input, listing.candidates)
     forgetMigrationIds(uid)
     return { ...listing, openOffer }
