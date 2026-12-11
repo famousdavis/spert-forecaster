@@ -40,6 +40,7 @@ import { CandidatesLine, MovedLineNotice, SignOutNotice } from '@/features/accou
 import { CloudLoadingPanel, PROJECT_DATA_TABS, type AccountWait } from './CloudLoadingPanel'
 import { accountLoadOf, awaitsAccount, browserStoreWaits, useAccountStatus } from '@/features/account/lib/session-store'
 import { useBrowserProjectsUnread } from '@/features/account/lib/persistTarget'
+import { useBrowserSettingsHeld } from '@/features/account/lib/accountHeld'
 import { useAuth } from '@/shared/providers/AuthProvider'
 import { setGoHome } from '@/features/account/lib/navigation'
 import { UploadOffer } from '@/features/account/components/UploadDialog'
@@ -90,6 +91,8 @@ export function AppShell({ children }: { children?: ReactNode }) {
   const accountLoad = accountLoadOf({ cloudDataLoaded, cloudLoadRetrying, cloudLoadError })
   const browserUnread = useBrowserProjectsUnread()
   const awaitingCloud = awaitsAccount(status, accountLoad) || browserStoreWaits(status, browserUnread)
+  // FX17: signed out while this browser's settings are held, Settings' account-held sections wait too.
+  const settingsHeld = useBrowserSettingsHeld()
   const { restoreTimedOut, retryRestore, continueWithoutSigningIn } = useAuth()
   // §9.1 past the 8 s bound, §9.4 while the account's first load fails, else the loading line.
   const wait: AccountWait = status === 'restoring' && restoreTimedOut
@@ -170,8 +173,9 @@ export function AppShell({ children }: { children?: ReactNode }) {
   // the project views' and the capped screens' rows are rendered here, OUTSIDE each tab's ErrorBoundary, so a view
   // that fails keeps its `h1`. Projects renders its own, because its toolbar's state lives in ProjectsTab.
   const tabBody = (): ReactNode => {
-    // The waiting body: the project tabs' body, and Settings' Export Projects in place of its list (FX6, I11, §9.4).
-    const waitBody = awaitingCloud ? (
+    // The waiting body: the project tabs' body, Settings' Export Projects in place of its list (FX6, I11, §9.4), and
+    // Settings' account-held sections in place of their fields while this browser's settings are held (FX17).
+    const waitBody = awaitingCloud || settingsHeld ? (
       <CloudLoadingPanel
         wait={wait}
         onRetryLoad={requestCloudLoadRetry}
@@ -205,7 +209,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
         )
       }
       case 'settings':
-        return <><HeadingRow>Settings</HeadingRow><div className="sf-below"><ErrorBoundary><SettingsTab projectsWait={waitBody} /></ErrorBoundary></div></>
+        return <><HeadingRow>Settings</HeadingRow><div className="sf-below"><ErrorBoundary><SettingsTab projectsWait={awaitingCloud ? waitBody : null} settingsWait={settingsHeld ? waitBody : null} /></ErrorBoundary></div></>
       case 'about':
         // The ® is the brand row's mark (FRAME26 pass 3): small, light and never bold. The About page carries its own
         // 16 px gap below the heading row (`.sf-about`), so it is main's next child, with no `.sf-below` wrapper.

@@ -73,18 +73,19 @@ describe('U-P3 AppShell wiring (structural; known-bad: the panel unwired)', () =
     expect(SOURCE).toMatch(/^\s*const awaitingCloud = awaitsAccount\(status, accountLoad\) \|\| browserStoreWaits\(status, browserUnread\)$/m)
     // v0.52.0: the frame keeps the heading row above the panel, so the gate is an `if` around the panel's body, and
     // the tabs' own bodies come only after it (the `switch`). FX6: the panel is built once (`waitBody`), only while
-    // the body waits, and the gate's panel is that body.
-    expect(SOURCE).toMatch(/^\s*const waitBody = awaitingCloud \? \($/m)
+    // the body waits (FX17: or Settings' account-held sections do), and the gate's panel is that body.
+    expect(SOURCE).toMatch(/^\s*const waitBody = awaitingCloud \|\| settingsHeld \? \($/m)
     expect(SOURCE).toMatch(/^\s*if \(awaitingCloud && PROJECT_DATA_TABS\.has\(activeTab\)\) \{$/m)
-    const built = SOURCE.search(/^\s*const waitBody = awaitingCloud \? \($/m)
+    const built = SOURCE.search(/^\s*const waitBody = awaitingCloud \|\| settingsHeld \? \($/m)
     const element = SOURCE.indexOf('<CloudLoadingPanel', built)
     const gate = SOURCE.search(/^\s*if \(awaitingCloud && PROJECT_DATA_TABS\.has\(activeTab\)\) \{$/m)
     const panel = SOURCE.indexOf('const panel = <div className="sf-below">{waitBody}</div>', gate)
     const tabs = SOURCE.indexOf('switch (activeTab)', gate)
     expect([built > -1, element > built, gate > element, panel > gate, tabs > panel]).toEqual([true, true, true, true, true])
   })
-  it('FX6: Settings gets the same waiting body for Export Projects', () => {
-    expect(SOURCE).toContain('<SettingsTab projectsWait={waitBody} />')
+  it('FX6, FX17: Settings gets the same waiting body for Export Projects and for its account-held sections', () => {
+    expect(SOURCE).toContain('<SettingsTab projectsWait={awaitingCloud ? waitBody : null} settingsWait={settingsHeld ? waitBody : null} />')
+    expect(SOURCE).toMatch(/^\s*const settingsHeld = useBrowserSettingsHeld\(\)$/m)
   })
   it('hands the panel the wait state, the load retry, the restore retry and Continue without signing in', () => {
     const panel = SOURCE.slice(SOURCE.indexOf('<CloudLoadingPanel'), SOURCE.indexOf('/>', SOURCE.indexOf('<CloudLoadingPanel')))

@@ -48,8 +48,12 @@ const DISTRIBUTION_DESCRIPTIONS: Record<DistributionType, string> = {
 /**
  * `projectsWait`: while the project list waits (restoring, the account loading or unreachable, or this browser's store
  * held), the waiting body Export Projects shows instead of a list (FX6; I11, §9.4). Null when the list may show.
+ *
+ * `settingsWait`: signed out while this browser's settings are held (`useBrowserSettingsHeld`, FX17), the waiting body
+ * each account-held section (Simulation, Chart Defaults, Export Attribution) shows instead of its fields, whose edits
+ * the router would drop. The per-device fields (Notifications, Appearance) stay. Null when the fields may show.
  */
-export function SettingsTab({ projectsWait = null }: { projectsWait?: ReactNode } = {}) {
+export function SettingsTab({ projectsWait = null, settingsWait = null }: { projectsWait?: ReactNode; settingsWait?: ReactNode } = {}) {
   const {
     autoRecalculate,
     setAutoRecalculate,
@@ -135,7 +139,7 @@ export function SettingsTab({ projectsWait = null }: { projectsWait?: ReactNode 
       {/* Simulation Settings */}
       <section>
         <h3 className={sectionHeaderClass}>Simulation</h3>
-        <div className="space-y-5">
+        {settingsWait ?? <div className="space-y-5">
           {/* Auto-recalculate */}
           <div className="flex items-start gap-3">
             <input
@@ -180,7 +184,7 @@ export function SettingsTab({ projectsWait = null }: { projectsWait?: ReactNode 
               More trials produce smoother distributions but take longer. Each distribution runs this many trials.
             </p>
           </div>
-        </div>
+        </div>}
       </section>
 
       {/* Notifications */}
@@ -210,7 +214,7 @@ export function SettingsTab({ projectsWait = null }: { projectsWait?: ReactNode 
       {/* Chart Defaults */}
       <section>
         <h3 className={sectionHeaderClass}>Chart Defaults</h3>
-        <div className="space-y-5">
+        {settingsWait ?? <div className="space-y-5">
           {/* Default chart font size */}
           <div>
             <div className="flex items-center gap-3">
@@ -373,7 +377,7 @@ export function SettingsTab({ projectsWait = null }: { projectsWait?: ReactNode 
               })}
             </div>
           </div>
-        </div>
+        </div>}
       </section>
 
       {/* Appearance */}
@@ -407,7 +411,7 @@ export function SettingsTab({ projectsWait = null }: { projectsWait?: ReactNode 
       </section>
 
       {/* Export Attribution */}
-      <ExportAttributionSection />
+      <ExportAttributionSection waiting={settingsWait} />
 
       {/* Export Projects */}
       <ExportProjectsSection waiting={projectsWait} />

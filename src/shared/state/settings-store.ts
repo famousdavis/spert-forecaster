@@ -5,7 +5,7 @@
 import { create } from 'zustand'
 import { persist, type PersistStorage } from 'zustand/middleware'
 import { settingsStorage } from '@/features/account/lib/persistTarget'
-import { accountHeldEditable } from '@/features/account/lib/accountHeld'
+import { accountHeldEditable, browserSettingsWaitNow } from '@/features/account/lib/accountHeld'
 import { type ChartFontSize, DEFAULT_CHART_FONT_SIZE, type DistributionType } from '@/shared/types/burn-up'
 import { DEFAULT_TRIAL_COUNT, DEFAULT_SELECTED_PERCENTILES, SELECTABLE_PERCENTILES } from '@/features/forecast/constants'
 import { syncBus } from '@/shared/firebase/sync-bus'
@@ -112,10 +112,11 @@ function emitSettingsSave(isCloudUpdate: boolean): void {
 
 /**
  * ACCT26 (BUILD-SPEC §7): every setter of an account-held setting refuses — no change, nothing sent — while those
- * settings are not editable (restoring, or signed in before the account's settings have been read). The per-device
+ * settings are not editable (restoring, or signed in before the account's settings have been read), and, signed out,
+ * while this browser's settings are held (FX17: the router would keep only the per-device fields). The per-device
  * setting is never refused.
  */
-const held = accountHeldEditable
+const held = (): boolean => accountHeldEditable() && !browserSettingsWaitNow()
 
 /** The fields of `before` and `after` that differ. */
 function changedFields(before: ProjectPref, after: ProjectPref): ProjectPrefField[] {

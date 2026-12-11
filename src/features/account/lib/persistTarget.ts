@@ -53,6 +53,7 @@ export function getPersistTarget(): PersistTarget {
 
 export function setPersistTarget(next: PersistTarget): void {
   target = next
+  notifyBrowserSettingsHeld()
 }
 
 /** Tests only: forget the target, so the next read decides it again from the hint (and forget the reset guard). */
@@ -60,7 +61,7 @@ export function resetPersistTargetForTests(): void {
   target = null
   sealDepth = 0
   setProjectsUnread(false)
-  unread.settings = false
+  setSettingsUnread(false)
 }
 
 // ── The reset guard (FX1; ACCOUNT-CONTRACT §8 step 5, I4) ────────────────────────────────────────────────────────
@@ -84,7 +85,7 @@ const unread: Record<ResetStore, boolean> = { projects: false, settings: false }
 export function resetWithoutPersisting(stores: readonly ResetStore[], reset: () => void): void {
   for (const s of stores) {
     if (s === 'projects') setProjectsUnread(true)
-    else unread[s] = true
+    else setSettingsUnread(true)
   }
   sealDepth++
   try {
@@ -260,20 +261,54 @@ function browserSettingsUsable(): boolean {
   return getPersistTarget() === 'browser' && !awaitsLegacyDecision()
 }
 
+// ── The settings store's account-held fields are held (FX17) ─────────────────────────────────────────────────────
+
+/*
+ * The ONE predicate for "the settings store writes only its per-device fields to the browser record": the record is
+ * not usable as this browser's own (`browserSettingsUsable`: the account's target, or awaiting its decision), or the
+ * store's memory is not that record (a reset, or a read made while it was not usable, not yet read again). The router
+ * (`settingsStorage.setItem`) and the Settings tab (`useBrowserSettingsHeld`, accountHeld.ts) both key off it, so signed
+ * out an account-held field is never edited only to be dropped: its section shows the waiting body instead.
+ *
+ * The change signal fires at every change of an input it reads in this page: the target, `unread.settings`, and the
+ * decision (`decide.ts` calls `notifyBrowserSettingsHeld`).
+ */
+const settingsHeldListeners = new Set<() => void>()
+
+export function notifyBrowserSettingsHeld(): void {
+  for (const l of settingsHeldListeners) l()
+}
+
+function setSettingsUnread(next: boolean): void {
+  if (unread.settings === next) return
+  unread.settings = next
+  notifyBrowserSettingsHeld()
+}
+
+/** The settings store's account-held fields are not this browser's to write now (signed in, they are the account's). */
+export function browserSettingsHeld(): boolean {
+  return !browserSettingsUsable() || unread.settings
+}
+
+export function subscribeBrowserSettingsHeld(listener: () => void): () => void {
+  settingsHeldListeners.add(listener)
+  return () => { settingsHeldListeners.delete(listener) }
+}
+
 export const settingsStorage: PersistStorage<Record<string, unknown>> = {
   getItem: (name) => {
     if (typeof window === 'undefined') return null
     const env = readSettings(name)
-    if (browserSettingsUsable()) {
-      unread.settings = false
-      return env
-    }
+    // A read of the usable record replaces memory with it; any other read leaves memory not this browser's (FX17).
+    const usable = browserSettingsUsable()
+    setSettingsUnread(!usable)
+    if (usable) return env
     return env ? { state: perDeviceOnly(env.state), version: env.version } : null
   },
   setItem: (name, value) => {
     // During a reset nothing, not even the per-device fields (the reset leaves them as they are).
     if (typeof window === 'undefined' || sealDepth > 0) return
-    if (browserSettingsUsable() && !unread.settings) {
+    if (!browserSettingsHeld()) {
       lsSet(name, JSON.stringify(value))
       return
     }

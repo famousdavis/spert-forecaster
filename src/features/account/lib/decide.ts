@@ -9,6 +9,7 @@ import {
   SETTINGS_STORE_KEY,
   emptyBrowserStore,
   moveAsideForAccount,
+  notifyBrowserSettingsHeld,
 } from './persistTarget'
 
 /**
@@ -54,6 +55,8 @@ interface Found { dataRaw: string | null; data: Env | null; settingsRaw: string 
 function finish(result: Decision): Decision {
   lsRemove(LEGACY_DECIDE_KEY)
   lsSet(LEGACY_MODE_KEY, 'local')
+  // The settings stay held until the store reads the decided record again (FX17); the signal lets a reader re-check.
+  notifyBrowserSettingsHeld()
   return result
 }
 

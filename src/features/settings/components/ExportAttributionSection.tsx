@@ -4,15 +4,17 @@
 
 'use client'
 
+import type { ReactNode } from 'react'
 import { useSettingsStore } from '@/shared/state/settings-store'
 import { useAccountHeldEditable } from '@/features/account/lib/accountHeld'
 import { descriptionClass, labelClass, sectionHeaderClass, selectClass } from './settingsStyles'
 
 /**
  * Export Attribution (moved out of SettingsTab.tsx, ACCT26). Signed out, this browser's; signed in, the account's
- * (contract §3.1), read-only until the account's settings have been read (BUILD-SPEC §7).
+ * (contract §3.1), read-only until the account's settings have been read (BUILD-SPEC §7). `waiting`: signed out while
+ * this browser's settings are held, the waiting body in place of the fields (FX17).
  */
-export function ExportAttributionSection() {
+export function ExportAttributionSection({ waiting = null }: { waiting?: ReactNode } = {}) {
   const exportName = useSettingsStore((s) => s.exportName)
   const exportId = useSettingsStore((s) => s.exportId)
   const setExportName = useSettingsStore((s) => s.setExportName)
@@ -24,7 +26,7 @@ export function ExportAttributionSection() {
       <p className={`${descriptionClass} mb-4`}>
         Identify yourself on exported files. These fields are included in JSON exports for traceability.
       </p>
-      <div className="space-y-4">
+      {waiting ?? <div className="space-y-4">
         <div>
           <label htmlFor="exportName" className={`${labelClass} block mb-1`}>
             Name
@@ -56,7 +58,7 @@ export function ExportAttributionSection() {
             className={`${selectClass} w-full max-w-[400px]`}
           />
         </div>
-      </div>
+      </div>}
     </section>
   )
 }

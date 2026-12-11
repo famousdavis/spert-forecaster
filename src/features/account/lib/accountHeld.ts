@@ -2,7 +2,9 @@
 // Licensed under the GNU General Public License v3.0.
 // See LICENSE file in the project root for full license text.
 
+import { useSyncExternalStore } from 'react'
 import { create } from 'zustand'
+import { browserSettingsHeld, subscribeBrowserSettingsHeld } from './persistTarget'
 import { useSessionStore } from './session-store'
 
 /**
@@ -39,6 +41,27 @@ function editable(status: string, uid: string | null, readFor: string | null): b
 export function accountHeldEditable(): boolean {
   const s = useSessionStore.getState()
   return editable(s.status, s.uid, useAccountHeld.getState().readFor)
+}
+
+/**
+ * FX17: settled signed out, but this browser's settings are held (`browserSettingsHeld`, persistTarget.ts): the record
+ * awaits its decision, or the store has not read it since. The router would keep only the per-device fields, so the
+ * account-held ones wait (the Settings tab shows the waiting body in their place) and their setters refuse.
+ */
+export function browserSettingsWait(status: string, held: boolean): boolean {
+  return status === 'signedOut' && held
+}
+
+/** `browserSettingsWait` outside React: the settings store's setters. */
+export function browserSettingsWaitNow(): boolean {
+  return browserSettingsWait(useSessionStore.getState().status, browserSettingsHeld())
+}
+
+/** `browserSettingsWait` for a component, re-rendered by the session and by the held signal. The server renders false. */
+export function useBrowserSettingsHeld(): boolean {
+  const status = useSessionStore((s) => s.status)
+  const held = useSyncExternalStore(subscribeBrowserSettingsHeld, browserSettingsHeld, () => false)
+  return browserSettingsWait(status, held)
 }
 
 /** `accountHeldEditable()` for a component. */
