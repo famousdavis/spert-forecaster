@@ -14,6 +14,7 @@ import { join } from 'node:path'
 vi.mock('firebase/firestore', async () => (await import('./acctFake')).firestoreMock())
 vi.mock('@/shared/firebase/config', async () => (await import('./acctFake')).configMock())
 
+import { serverRows, type TestRows } from './acctFake'
 import { runBootPhase } from '../lib/boot'
 import { decideLegacyStore } from '../lib/decide'
 import { listCandidates, runPerAccountPhase } from '../lib/perAccount'
@@ -22,15 +23,15 @@ import { getRecord } from '../lib/records'
 type Capture = { localStorage: Record<string, string>; syntheticServerProjects?: Record<string, Record<string, unknown>> }
 const ALICE = 'uid-alice'
 
-function adopt(name: string): Map<string, Record<string, unknown>> {
+function adopt(name: string): TestRows {
   const c = JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', `${name}.json`), 'utf8')) as Capture
   for (const [k, v] of Object.entries(c.localStorage)) localStorage.setItem(k, v)
   runBootPhase()
-  return new Map(Object.entries(structuredClone(c.syntheticServerProjects ?? {})))
+  return serverRows(Object.entries(structuredClone(c.syntheticServerProjects ?? {})))
 }
 const store = () => JSON.parse(localStorage.getItem('spert-data')!).state as { projects: { id: string; name: string }[] }
 const idOf = (name: string) => store().projects.find((p) => p.name === name)!.id
-const view = async (rows: Map<string, Record<string, unknown>>) =>
+const view = async (rows: TestRows) =>
   (await listCandidates(ALICE, rows)).candidates.map((c) => [c.name, c.counted, c.mayAlready]).sort()
 
 beforeEach(() => localStorage.clear())
@@ -89,7 +90,7 @@ describe('rung (c): createdAt, _originRef and name (v0.54.8\'s re-id\'d copies)'
 
   it('runs at EVERY listing, so a moved project an old tab writes back is found again (C-07)', async () => {
     const rows = adopt('v0548-failed-upload')
-    await listCandidates(ALICE, new Map()) // before the rows hold it: candidates
+    await listCandidates(ALICE, serverRows()) // before the rows hold it: candidates
     for (const k of Object.keys(localStorage)) if (k.startsWith('spert_acct:upload:')) localStorage.removeItem(k)
     expect(await view(rows)).toEqual([])
   })
@@ -102,8 +103,8 @@ describe('rung (c) needs all three: createdAt, _originRef and name', () => {
     localStorage.setItem('spert-data', JSON.stringify({ state: { projects: browser, sprints: [], _originRef: 'origin-1', _changeLog: [], cloudAccountId: '' }, version: 0 }))
     for (const change of [{ createdAt: 'C2' }, { _originRef: 'other' }, { name: 'Twin 2' }]) {
       for (const k of Object.keys(localStorage)) if (k.startsWith('spert_acct:upload:')) localStorage.removeItem(k)
-      expect(await view(new Map([['acct-x', { ...base, ...change }]]))).toEqual([['Twin', true, false]])
+      expect(await view(serverRows([['acct-x', { ...base, ...change }]]))).toEqual([['Twin', true, false]])
     }
-    expect(await view(new Map([['acct-x', base]]))).toEqual([])
+    expect(await view(serverRows([['acct-x', base]]))).toEqual([])
   })
 })

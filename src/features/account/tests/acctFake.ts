@@ -81,17 +81,39 @@ export function createRulesFake() {
     state.gets.length = 0
   }
 
-  /** The project rows the person can read, as the sync hands them over (raw documents by id). */
-  function rows(): Map<string, Doc> {
+  /**
+   * The project rows the person can read, as the sync hands them over (raw documents by id). The fake's documents are
+   * the server's, so every row is server-confirmed (FX13); `withPending` makes one carry this client's unsent write.
+   */
+  function rows(): TestRows {
     const out = new Map<string, Doc>()
     for (const [path, d] of store.docs) if (isProject(path) && readable(d)) out.set(path.slice(PROJECTS.length + 1), structuredClone(d))
-    return out
+    return serverRows(out)
   }
 
   return { ...store, state, getDocFromServer, setDoc, reset, rows }
 }
 
 export const fake = createRulesFake()
+
+/**
+ * Account rows for a listing (`accountRows.ts` `AccountRows`), mutable for tests. FX13: `confirmed` names the rows read
+ * with `metadata.hasPendingWrites === false`; only those may identify (and remove) a held item.
+ */
+export type TestRows = Map<string, Record<string, unknown>> & { confirmed: Set<string> }
+
+/** Rows as the server holds them: every row confirmed (the settle's read with nothing pending). */
+export function serverRows(docs: Iterable<readonly [string, Record<string, unknown>]> = []): TestRows {
+  const m = new Map<string, Record<string, unknown>>(docs)
+  return Object.assign(m, { confirmed: new Set(m.keys()) })
+}
+
+/** FX13: `rows` with document `id` as a snapshot shows it while this client's write of `doc` is still pending. */
+export function withPending(rows: TestRows, id: string, doc: Record<string, unknown>): TestRows {
+  rows.set(id, doc)
+  rows.confirmed.delete(id)
+  return rows
+}
 
 /** The `firebase/firestore` module the code under test sees. */
 export function firestoreMock() {

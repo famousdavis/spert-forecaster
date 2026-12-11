@@ -44,6 +44,7 @@ import { useAccountHeld } from '@/features/account/lib/accountHeld'
 import { resetSessionForTests } from '@/features/account/lib/session-store'
 import { setPersistTarget } from '@/features/account/lib/persistTarget'
 import { orderedBy } from '@/features/account/lib/accountOrder'
+import { forgetAccountRows, latestAccountRows } from '@/features/account/lib/accountRows'
 
 const TS = '2026-01-01T00:00:00.000Z'
 const user = { uid: 'user-1' } as import('firebase/auth').User
@@ -55,7 +56,7 @@ const docs = (...ids: string[]) => new Map(ids.map((id) => [id, cloudDoc(id)] as
 const order = () => useProjectStore.getState().projects.map((p) => p.id)
 
 let bus: ((event: SyncEvent) => void) | undefined
-let snapshot: ((d: Map<string, FirestoreProjectDoc>) => void) | undefined
+let snapshot: ((d: Map<string, FirestoreProjectDoc>, confirmed?: ReadonlySet<string>) => void) | undefined
 
 beforeEach(() => {
   bus = undefined
@@ -139,5 +140,25 @@ describe('orderedBy (pure)', () => {
   })
   it('unknown ids ignored; unnamed rows after, in their order', () => {
     expect(orderedBy(rows, ['zz', 'd', 'yy', 'b']).map((r) => r.id)).toEqual(['d', 'b', 'a', 'c'])
+  })
+})
+
+describe('ACCT26 FX13: the account rows carry each row\'s server confirmation; the project store does not change', () => {
+  const confirmedNow = () => [...(latestAccountRows('user-1')?.confirmed ?? ['(no rows)'])].sort()
+
+  it('the settle\'s read: the ids loadProjects reports confirmed, and only those', async () => {
+    forgetAccountRows()
+    vi.mocked(loadProjects).mockImplementation(async (_uid, confirmed) => { confirmed?.add('a'); return docs('a', 'b') })
+    await loaded()
+    expect([confirmedNow(), order()]).toEqual([['a'], ['a', 'b']])
+  })
+
+  it('each snapshot: the ids its documents vouch for; a snapshot that names none vouches for none', async () => {
+    forgetAccountRows()
+    await loaded()
+    act(() => snapshot!(docs('a', 'b', 'c'), new Set(['c', 'a'])))
+    expect([confirmedNow(), order()]).toEqual([['a', 'c'], ['a', 'b', 'c']])
+    act(() => snapshot!(docs('a', 'b', 'c')))
+    expect([confirmedNow(), order()]).toEqual([[], ['a', 'b', 'c']])
   })
 })

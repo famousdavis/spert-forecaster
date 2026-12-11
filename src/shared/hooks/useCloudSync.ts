@@ -430,13 +430,15 @@ export function useCloudSync(user: User | null) {
 
     /**
      * Resolves with the baseline's documents once it is applied, or null if the
-     * effect was torn down first. It never gives up before either.
+     * effect was torn down first. It never gives up before either. `confirmed`:
+     * the ids read with no pending write (ACCT26 FX13), for the account rows only.
      */
-    async function loadBaselineWithRetry(): Promise<Map<string, FirestoreProjectDoc> | null> {
+    async function loadBaselineWithRetry(): Promise<{ docs: Map<string, FirestoreProjectDoc>; confirmed: Set<string> } | null> {
       while (!cancelled) {
         let projectDocs: Map<string, FirestoreProjectDoc>
+        const confirmed = new Set<string>()
         try {
-          projectDocs = await loadProjects(uid)
+          projectDocs = await loadProjects(uid, confirmed)
         } catch (err) {
           if (cancelled) return null
           await afterFailedLoad(err, isTransientLoadError(err))
@@ -448,7 +450,7 @@ export function useCloudSync(user: User | null) {
         if (cancelled || auth?.currentUser?.uid !== uid) return null
         try {
           applyBaseline(projectDocs)
-          return projectDocs
+          return { docs: projectDocs, confirmed }
         } catch (err) {
           // A data error while applying the baseline would fail the same way
           // again: it waits for Try again, whatever its code.
@@ -460,8 +462,9 @@ export function useCloudSync(user: User | null) {
 
     // --- Async setup: the baseline first, then the listeners ---
     async function setup() {
-      const baselineDocs = await loadBaselineWithRetry()
-      if (baselineDocs === null) return
+      const baseline = await loadBaselineWithRetry()
+      if (baseline === null) return
+      const baselineDocs = baseline.docs
 
       // Outside the first load's classified tries above (Brief 40): an exception
       // here must never put the error panel over a baseline that has loaded.
@@ -481,10 +484,10 @@ export function useCloudSync(user: User | null) {
       if (cancelled) return
       useProjectStore.getState().setCloudDataLoaded(true)
       // ACCT26 (BUILD-SPEC §5, §6): the settle's server read feeds the per-account phase.
-      publishAccountRows(uid, baselineDocs, 'load')
+      publishAccountRows(uid, baselineDocs, 'load', baseline.confirmed)
 
       // Subscribe to Firestore snapshots (incoming changes)
-      unsubscribeSnapshot = subscribeToUserProjects(uid, (projectDocs) => {
+      unsubscribeSnapshot = subscribeToUserProjects(uid, (projectDocs, confirmed) => {
         // User-guard (H-2). Reject snapshots for a different user (user-switch
         // race) or when no user is signed in (post-sign-out). `uid` is the
         // closure variable from subscription setup, NOT a live read.
@@ -497,8 +500,10 @@ export function useCloudSync(user: User | null) {
 
         latestView = { projects, sprints, roles }
         applyLatestView()
-        // ACCT26 (C-07): every candidate listing reads the latest raw rows.
-        publishAccountRows(uid, projectDocs, 'snapshot')
+        // ACCT26 (C-07): every candidate listing reads the latest raw rows, each
+        // with its server confirmation (FX13); `?? none`: a caller that names
+        // none vouches for no row.
+        publishAccountRows(uid, projectDocs, 'snapshot', confirmed ?? new Set())
       })
     }
 

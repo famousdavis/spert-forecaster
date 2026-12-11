@@ -35,16 +35,16 @@ async function moveWithLiveListener(keep: boolean) {
   }))
   const { moveItems, closeResult } = await import('@/features/account/lib/upload')
   const { listCandidates } = await import('@/features/account/lib/perAccount')
-  const { latestAccountRows, publishAccountRows } = await import('@/features/account/lib/accountRows')
+  const { emptyAccountRows, latestAccountRows, publishAccountRows } = await import('@/features/account/lib/accountRows')
   const { subscribeToUserProjects } = await import('@/shared/firebase/firestore-driver')
 
   const log: string[] = []
   const relists: Promise<unknown>[] = []
-  const unsub = subscribeToUserProjects(UID, (docs) => {
-    publishAccountRows(UID, docs, 'snapshot')
+  const unsub = subscribeToUserProjects(UID, (docs, confirmed) => {
+    publishAccountRows(UID, docs, 'snapshot', confirmed ?? new Set())
     const n = relists.length + 1
     log.push(`raise ${n}: docs ${docs.size}, record ${recState()}`)
-    relists.push(listCandidates(UID, latestAccountRows(UID) ?? new Map()).then(() => {
+    relists.push(listCandidates(UID, latestAccountRows(UID) ?? emptyAccountRows()).then(() => {
       log.push(`listing ${n} done: browser ${browserIds().join(',')}, record ${recState()}`)
     }))
   })

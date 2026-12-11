@@ -58,10 +58,14 @@ const EDITOR = 1
 const VIEWER = 2
 const projectDoc = (name: string) => ({ name, unitOfMeasure: 'pts', sprints: [], createdAt: 'x', owner: 'u', members: {}, schemaVersion: 1 }) as FirestoreProjectDoc
 
-function raise(query: number, docs: [string, string][], meta: { pending?: boolean; base?: number } = {}) {
+// Each document carries its own metadata, as the SDK's QueryDocumentSnapshot
+// does (ACCT26 FX13 reads it per document): `pendingIds` names the documents
+// with this client's unsent write; without it, a pending raise marks them all.
+function raise(query: number, docs: [string, string][], meta: { pending?: boolean; pendingIds?: string[]; base?: number } = {}) {
+  const docPending = (id: string) => meta.pendingIds?.includes(id) ?? meta.pending ?? false
   H.next[(meta.base ?? 0) + query]({
-    docs: docs.map(([id, name]) => ({ id, data: () => projectDoc(name) })),
-    metadata: { hasPendingWrites: meta.pending ?? false, fromCache: false },
+    docs: docs.map(([id, name]) => ({ id, data: () => projectDoc(name), metadata: { hasPendingWrites: docPending(id), fromCache: false } })),
+    metadata: { hasPendingWrites: meta.pending ?? docs.some(([id]) => docPending(id)), fromCache: false },
   })
 }
 
@@ -285,6 +289,39 @@ describe('saveProject — who reports a failed save (Brief 39)', () => {
     await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS)
     expect([onError.mock.calls.length, vi.mocked(toast.error).mock.calls.map(([t]) => t)])
       .toEqual([1, ['Failed to save changes to the cloud. Please check your connection.']])
+  })
+})
+
+describe('ACCT26 FX13: each document\'s server confirmation reaches the caller', () => {
+  beforeEach(() => { vi.useFakeTimers(); H.next = []; H.unsubscribed = 0 })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('U-FX13a confirmed = the documents read with hasPendingWrites false; the projects map is unchanged', () => {
+    const seen: [string[], string[]][] = []
+    subscribeToUserProjects('u', (projects, confirmed) => { seen.push([[...projects.keys()], [...(confirmed ?? [])]]) })
+    raise(OWNED, [['x', 'x'], ['y', 'y']], { pendingIds: ['y'] }); raise(EDITOR, [['e', 'e']]); raise(VIEWER, []); flush()
+    raise(OWNED, [['x', 'x'], ['y', 'y']]); flush() // y's write acknowledged with a change: confirmed now
+    expect(seen).toEqual([[['e', 'x', 'y'], ['e', 'x']], [['e', 'x', 'y'], ['e', 'x', 'y']]])
+  })
+
+  it('U-FX13b a document in two queries takes the confirmation of the copy that wins (owned)', () => {
+    const seen: string[][] = []
+    subscribeToUserProjects('u', (_projects, confirmed) => { seen.push([...(confirmed ?? [])]) })
+    raise(OWNED, [['x', 'x']], { pendingIds: ['x'] }); raise(EDITOR, [['x', 'x']]); raise(VIEWER, []); flush()
+    expect(seen).toEqual([[]])
+  })
+
+  it('U-FX13c loadProjects fills `confirmed` from each document\'s metadata', async () => {
+    const snap = (docs: [string, boolean][]) => ({
+      docs: docs.map(([id, pending]) => ({ id, data: () => projectDoc(id), metadata: { hasPendingWrites: pending, fromCache: false } })),
+    })
+    vi.mocked(getDocsFromServer).mockReset()
+      .mockResolvedValueOnce(snap([['a', false], ['b', true]]) as never)
+      .mockResolvedValueOnce(snap([['e', false], ['a', true]]) as never)
+      .mockResolvedValueOnce(snap([]) as never)
+    const confirmed = new Set<string>()
+    const docs = await loadProjects('u', confirmed)
+    expect([[...docs.keys()], [...confirmed]]).toEqual([['a', 'b', 'e'], ['a', 'e']])
   })
 })
 

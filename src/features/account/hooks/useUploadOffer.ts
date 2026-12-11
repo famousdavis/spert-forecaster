@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '@/shared/providers/AuthProvider'
-import { latestAccountRows, subscribeAccountRows, type RowsEvent } from '../lib/accountRows'
+import { emptyAccountRows, latestAccountRows, subscribeAccountRows, type RowsEvent } from '../lib/accountRows'
 import { setCandidates } from '../lib/candidates'
 import { inviteTokenAtSettle } from '../lib/inviteToken'
 import { listCandidates, type Listing, type PhaseResult } from '../lib/perAccount'
@@ -69,7 +69,7 @@ export function useUploadOffer() {
   /** A new listing over the latest rows; dropped when its session ended meanwhile. */
   const relist = useCallback(async (forUid: string) => {
     const gen = sessionGeneration()
-    const again = await listCandidates(forUid, latestAccountRows(forUid) ?? new Map())
+    const again = await listCandidates(forUid, latestAccountRows(forUid) ?? emptyAccountRows())
     if (sessionGeneration() === gen && signedInUid() === forUid) publish(forUid, again)
   }, [publish])
   useEffect(() => { relistRef.current = relist }, [relist])

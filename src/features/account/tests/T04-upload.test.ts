@@ -8,7 +8,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 vi.mock('firebase/firestore', async () => (await import('./acctFake')).firestoreMock())
 vi.mock('@/shared/firebase/config', async () => (await import('./acctFake')).configMock())
 
-import { fake, PROJECTS, SETTINGS, browserProjects, lsEntries, project, seedBrowser, seedBrowserSettings, sprint } from './acctFake'
+import { serverRows, fake, PROJECTS, SETTINGS, browserProjects, lsEntries, project, seedBrowser, seedBrowserSettings, sprint } from './acctFake'
 import { closeResult, moveItems, retryPendingMoves } from '../lib/upload'
 import { listCandidates, runPerAccountPhase } from '../lib/perAccount'
 import { getRecord, putRecord } from '../lib/records'
@@ -199,7 +199,7 @@ describe('K4, K3, P7', () => {
     }
     expect([created(), lsEntries('spert_acct:upload:')]).toEqual([[], []])
     expect((await listing()).candidates.map((c) => [c.id, c.counted])).toEqual([['p-local', true]])
-    expect((await listCandidates('uid-bob', new Map())).candidates.map((c) => c.id)).toEqual(['p-local'])
+    expect((await listCandidates('uid-bob', serverRows())).candidates.map((c) => c.id)).toEqual(['p-local'])
     expect(browserProjects().map((p) => p.id)).toEqual(['p-local'])
   })
 

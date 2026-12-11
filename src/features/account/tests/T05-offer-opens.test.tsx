@@ -40,7 +40,7 @@ async function settle(uid: string, how: 'interactive' | 'restore-with-hint' | 'r
   resetSessionForTests('signedIn', uid)
   auth.value = { user: { uid, email: `${uid}@example.com` }, status: 'signedIn', interactiveSignIns: interactive, settledByRestoreWithHint: how === 'restore-with-hint' }
   const r = render(<Probe />)
-  await act(async () => { publishAccountRows(uid, new Map(), 'load') })
+  await act(async () => { publishAccountRows(uid, new Map(), 'load', new Set()) })
   await waitFor(() => expect(useCandidatesStore.getState().summary).not.toBeNull())
   return r
 }

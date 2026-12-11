@@ -16,7 +16,7 @@ import { join } from 'node:path'
 vi.mock('firebase/firestore', async () => (await import('./acctFake')).firestoreMock())
 vi.mock('@/shared/firebase/config', async () => (await import('./acctFake')).configMock())
 
-import { SETTINGS, fake, lsEntries } from './acctFake'
+import { SETTINGS, fake, lsEntries, serverRows, type TestRows } from './acctFake'
 import { runBootPhase } from '../lib/boot'
 import { decideLegacyStore } from '../lib/decide'
 import { consumeLegacySettings, identifyLegacy } from '../lib/legacy'
@@ -29,11 +29,11 @@ const load = (name: string): Capture => JSON.parse(readFileSync(join(import.meta
 const ALICE = 'uid-alice'
 
 /** Puts a capture's storage in this page, runs the boot phase, and returns the account's rows as the capture's server held them. */
-function adopt(name: string): Map<string, Record<string, unknown>> {
+function adopt(name: string): TestRows {
   const c = load(name)
   for (const [k, v] of Object.entries(c.localStorage)) localStorage.setItem(k, v)
   runBootPhase()
-  return new Map(Object.entries(structuredClone(c.syntheticServerProjects)))
+  return serverRows(Object.entries(structuredClone(c.syntheticServerProjects)))
 }
 const names = (items: { name: string }[]) => items.map((i) => i.name).sort()
 const legacyKeys = (uid = ALICE) => Object.keys(localStorage).filter((k) => k.startsWith(`spert_acct:legacy:${uid}:`))
@@ -115,7 +115,7 @@ describe('every legacy verdict, against the captured stores', () => {
   it('unreadable: a record that cannot be parsed, and a row with no id, are neither listed nor counted, and stay', async () => {
     localStorage.setItem(`spert_acct:legacy:${ALICE}:1`, '{not json')
     localStorage.setItem(`spert_acct:legacy:${ALICE}:2`, JSON.stringify({ origin: 'later', at: 2, raw: JSON.stringify({ state: { projects: [{ name: 'no id' }], sprints: [] } }) }))
-    const l = await listCandidates(ALICE, new Map())
+    const l = await listCandidates(ALICE, serverRows())
     expect([l.candidates, l.unreadable]).toEqual([[], 2])
     expect(legacyKeys()).toHaveLength(2)
   })
@@ -126,7 +126,7 @@ describe('one row per id across records (L2-05), and whose records they are', ()
     const raw = (name: string) => JSON.stringify({ state: { projects: [{ id: 'p1', name, unitOfMeasure: 'pts', createdAt: 'c' }], sprints: [] } })
     localStorage.setItem(`spert_acct:legacy:${ALICE}:10`, JSON.stringify({ origin: 'later', at: 10, raw: raw('Older copy') }))
     localStorage.setItem(`spert_acct:legacy:${ALICE}:20`, JSON.stringify({ origin: 'later', at: 20, raw: raw('Newer copy') }))
-    expect(identifyLegacy(ALICE, new Map()).kept.map((k) => k.name)).toEqual(['Newer copy'])
+    expect(identifyLegacy(ALICE, serverRows()).kept.map((k) => k.name)).toEqual(['Newer copy'])
   })
 
   it('origin \'later\' (an old tab\'s write) never becomes this browser\'s own, and is identified only against its own uid', async () => {
@@ -137,8 +137,8 @@ describe('one row per id across records (L2-05), and whose records they are', ()
     const shown = await projectStorage.getItem('spert-data')
     expect(shown?.state.projects).toEqual([])
     expect(lsEntries('spert_acct:legacy:').map(([k, v]) => [k.split(':')[2], (v as { origin: string }).origin])).toEqual([[ALICE, 'later']])
-    expect((await listCandidates('uid-bob', new Map())).candidates).toEqual([])
-    expect((await listCandidates(ALICE, new Map())).candidates.length).toBeGreaterThan(0)
+    expect((await listCandidates('uid-bob', serverRows())).candidates).toEqual([])
+    expect((await listCandidates(ALICE, serverRows())).candidates.length).toBeGreaterThan(0)
   })
 
   it('a labelled store is its account\'s whatever the first report (FX3): no user → held for Alice; Bob → held for Alice; Bob never sees it', async () => {
@@ -149,8 +149,8 @@ describe('one row per id across records (L2-05), and whose records they are', ()
       expect(lsEntries('spert_acct:legacy:').map(([k, v]) => [k.split(':')[2], (v as { origin: string }).origin])).toEqual([[ALICE, 'boot']])
       setPersistTarget('browser')
       expect((await projectStorage.getItem('spert-data'))?.state.projects).toEqual([])
-      expect((await listCandidates('uid-bob', new Map())).candidates).toEqual([])
-      expect((await listCandidates(ALICE, new Map())).candidates.map((c) => c.src)).toContain('legacy')
+      expect((await listCandidates('uid-bob', serverRows())).candidates).toEqual([])
+      expect((await listCandidates(ALICE, serverRows())).candidates.map((c) => c.src)).toContain('legacy')
     }
   })
 })

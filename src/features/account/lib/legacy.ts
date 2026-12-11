@@ -10,7 +10,7 @@ import { legacyPrefix, lsJSON, lsKeys, lsRemove, lsSetJSON } from './keys'
 import type { LegacyRecord } from './persistTarget'
 import { parseStoreState, prefOf, type BrowserData } from './browserStore'
 import { docContent, projectContent, projectFingerprint } from './fingerprint'
-import type { AccountRows } from './accountRows'
+import { isConfirmedRow, type AccountRows } from './accountRows'
 import { matchedRows } from './recognise'
 import { getRecord } from './records'
 import { isOnPage } from './onResultScreen'
@@ -25,12 +25,15 @@ import { isOnPage } from './onResultScreen'
  * id share the winner's fate. Each goes through the recogniser (K4, FX7) against the latest raw rows the account can
  * read: the account row is the one with the same id (owned or member: the cached copy of that very document), else
  * the owned rows the recogniser's rungs (b) and (c) name (`matchedRows`: a v0.55.1 upload that re-id'd the project).
+ * Only a SERVER-CONFIRMED row (`accountRows.ts`, FX13) can drop a legacy row; a row carrying this client's own pending
+ * write never does.
  *
  * | Account row | Result |
  * |---|---|
- * | equal content | dropped (identified copy) |
- * | differs, evidence of newer work (against every row the rungs name) | kept, offered, counted; labelled W-3 |
- * | differs, no evidence (against one of them) | dropped (as v0.55.1 does) |
+ * | equal content (a confirmed row) | dropped (identified copy) |
+ * | differs, evidence of newer work (against every confirmed row the rungs name) | kept, offered, counted; labelled W-3 |
+ * | differs, no evidence (against one confirmed row) | dropped (as v0.55.1 does) |
+ * | only rows with a pending write of this client (FX13) | kept, offered, counted; labelled W-3 |
  * | none | kept, offered, counted; "Saved here while you were signed in" |
  * | unreadable | neither listed nor counted; left in its record |
  *
@@ -171,12 +174,12 @@ export function readLegacyItem(uid: string, id: string): LegacyItem | null {
   return latestRows(readLegacyRecords(uid).records).get(id) ?? null
 }
 
-/** The account rows a legacy row is identified against: its own id's, else the rows rungs (b) and (c) name. */
-function accountRowsFor(uid: string, item: LegacyItem, rows: AccountRows, atPhase: boolean): Record<string, unknown>[] {
+/** The account rows (by id) a legacy row is identified against: its own id's, else the rows rungs (b) and (c) name. */
+function accountRowsFor(uid: string, item: LegacyItem, rows: AccountRows, atPhase: boolean): [string, Record<string, unknown>][] {
   const same = rows.get(item.id)
-  if (same) return [same]
+  if (same) return [[item.id, same]]
   if (getRecord(uid, 'legacy', item.id) !== null || (!atPhase && isOnPage(uid, 'legacy', item.id))) return []
-  return matchedRows(uid, item.project, rows, item.originRef).map(([, row]) => row)
+  return matchedRows(uid, item.project, rows, item.originRef)
 }
 
 /**
@@ -194,7 +197,10 @@ export function identifyLegacy(uid: string, rows: AccountRows, atPhase = false):
       continue
     }
     const content = projectContent(item.project, item.sprints)
-    const covered = against.some((row) => docContent(row) === content || !hasNewerWork(item.project, item.sprints, row))
+    // FX13: only a server-confirmed row covers (and so drops) a legacy row; one carrying this client's pending write
+    // leaves it kept, labelled W-3, until a confirmed row identifies it.
+    const covered = against.some(([id, row]) =>
+      isConfirmedRow(rows, id) && (docContent(row) === content || !hasNewerWork(item.project, item.sprints, row)))
     if (!covered) {
       kept.push({ ...item, label: 'differs' })
       continue

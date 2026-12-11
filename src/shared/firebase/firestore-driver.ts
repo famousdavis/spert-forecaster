@@ -314,8 +314,12 @@ function buildMergeWrite(
  * cloud has nothing". useCloudSync treats this load as the baseline that every
  * create decision rests on, so it must be the server's answer or a failure.
  * Offline it rejects with code `unavailable` (Brief 40).
+ *
+ * `confirmed`, when given, receives the id of every returned document the SDK
+ * read with `metadata.hasPendingWrites === false` (ACCT26 FX13: only such a row
+ * may identify a held item; `accountRows.ts`). The returned map is unchanged.
  */
-export async function loadProjects(uid: string): Promise<Map<string, FirestoreProjectDoc>> {
+export async function loadProjects(uid: string, confirmed?: Set<string>): Promise<Map<string, FirestoreProjectDoc>> {
   if (!db) throw new Error('Firestore not available')
 
   const result = new Map<string, FirestoreProjectDoc>()
@@ -343,6 +347,7 @@ export async function loadProjects(uid: string): Promise<Map<string, FirestorePr
   const ownedSnap = await getDocsFromServer(ownedQ)
   for (const docSnap of ownedSnap.docs) {
     result.set(docSnap.id, docSnap.data() as FirestoreProjectDoc)
+    if (docSnap.metadata?.hasPendingWrites === false) confirmed?.add(docSnap.id)
   }
 
   // Query shared projects (member)
@@ -356,6 +361,7 @@ export async function loadProjects(uid: string): Promise<Map<string, FirestorePr
     for (const docSnap of memberSnap.docs) {
       if (!result.has(docSnap.id)) {
         result.set(docSnap.id, docSnap.data() as FirestoreProjectDoc)
+        if (docSnap.metadata?.hasPendingWrites === false) confirmed?.add(docSnap.id)
       }
     }
   }
@@ -492,13 +498,20 @@ type QueryScope = 'owned' | 'editor' | 'viewer'
  */
 export function subscribeToUserProjects(
   uid: string,
-  callback: (projects: Map<string, FirestoreProjectDoc>) => void
+  // `confirmed`: the ids of `projects` whose snapshot document had
+  // `metadata.hasPendingWrites === false` (ACCT26 FX13; `accountRows.ts`).
+  // Only the account code reads it; the project store's view is `projects`.
+  // Optional in the type so a test double may omit it: omitted vouches for none.
+  callback: (projects: Map<string, FirestoreProjectDoc>, confirmed?: ReadonlySet<string>) => void
 ): Unsubscribe {
   if (!db) return () => {}
 
   // Track results from each listener separately to avoid flicker on merge
   const results: Record<QueryScope, Map<string, FirestoreProjectDoc>> = {
     owned: new Map(), editor: new Map(), viewer: new Map(),
+  }
+  const confirmedIn: Record<QueryScope, Set<string>> = {
+    owned: new Set(), editor: new Set(), viewer: new Set(),
   }
   // Wait until all three listeners have delivered their first snapshot — of any
   // kind — before calling the callback, to prevent briefly dropping shared
@@ -514,11 +527,17 @@ export function subscribeToUserProjects(
     if (!ready.owned || !ready.editor || !ready.viewer) return
 
     const merged = new Map<string, FirestoreProjectDoc>()
-    // Lower-priority first so owned takes precedence
-    for (const [id, d] of results.viewer) merged.set(id, d)
-    for (const [id, d] of results.editor) merged.set(id, d)
-    for (const [id, d] of results.owned) merged.set(id, d)
-    callback(merged)
+    const confirmed = new Set<string>()
+    // Lower-priority first so owned takes precedence; a document's confirmation
+    // is the one read with the copy that wins.
+    for (const scope of ['viewer', 'editor', 'owned'] as const) {
+      for (const [id, d] of results[scope]) {
+        merged.set(id, d)
+        if (confirmedIn[scope].has(id)) confirmed.add(id)
+        else confirmed.delete(id)
+      }
+    }
+    callback(merged, confirmed)
   }
 
   function scheduleNotify() {
@@ -535,9 +554,12 @@ export function subscribeToUserProjects(
   function handleSnapshot(scope: QueryScope) {
     return (snapshot: import('firebase/firestore').QuerySnapshot) => {
       const target = results[scope]
+      const confirmed = confirmedIn[scope]
       target.clear()
+      confirmed.clear()
       for (const docSnap of snapshot.docs) {
         target.set(docSnap.id, docSnap.data() as FirestoreProjectDoc)
+        if (docSnap.metadata?.hasPendingWrites === false) confirmed.add(docSnap.id)
       }
       ready[scope] = true
       scheduleNotify()

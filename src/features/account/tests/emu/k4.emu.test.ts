@@ -11,7 +11,7 @@
 //   firebase emulators:start --only firestore --project demo-acct-fx7 --config <evidence>/fx2/firebase.json
 //   FX_EMULATOR_PORT=9500 FX_EMULATOR_PROJECT=demo-acct-fx7 npx vitest run src/features/account/tests/emu/k4.emu.test.ts
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
-import type { AccountRows } from '@/features/account/lib/accountRows'
+import { makeAccountRows } from '@/features/account/lib/accountRows'
 import { EMULATOR_PORT, MemStorage, asUser, clearEmulator, rawSet, setEmulatorProject } from './emu'
 
 vi.mock('@/shared/firebase/config', async () => (await import('./emu')).config)
@@ -38,8 +38,10 @@ const legacyKeys = (uid: string) => Array.from({ length: mem.length }, (_, i) =>
 async function signedIn(uid: string) {
   asUser(uid)
   ;(await import('@/features/account/lib/session-store')).setSession('signedIn', uid)
-  const rows = await (await import('@/shared/firebase/firestore-driver')).loadProjects(uid)
-  return rows as unknown as AccountRows // raw documents by id, as the sync publishes them
+  const confirmed = new Set<string>()
+  const docs = await (await import('@/shared/firebase/firestore-driver')).loadProjects(uid, confirmed)
+  // Raw documents by id with the driver's server confirmation (FX13), as the sync publishes them.
+  return makeAccountRows(docs, confirmed)
 }
 
 describe.skipIf(!EMULATOR_PORT)('K4 on the emulator: held items skip a recognised earlier upload', () => {

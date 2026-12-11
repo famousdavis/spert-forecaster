@@ -9,7 +9,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 vi.mock('firebase/firestore', async () => (await import('./acctFake')).firestoreMock())
 vi.mock('@/shared/firebase/config', async () => (await import('./acctFake')).configMock())
 
-import { PROJECTS, fake, lsEntries, project, sprint } from './acctFake'
+import { PROJECTS, fake, lsEntries, project, serverRows, sprint } from './acctFake'
 import { useProjectStore } from '@/shared/state/project-store'
 import { holdForAccount, unsentNow } from '../lib/sessionSteps'
 import { listCandidates } from '../lib/perAccount'
@@ -73,7 +73,7 @@ describe('held unsent changes', () => {
 
   it('held for one account only: another account never lists it', async () => {
     holdOne(undefined)
-    expect((await listCandidates('uid-bob', new Map())).candidates).toEqual([])
+    expect((await listCandidates('uid-bob', serverRows())).candidates).toEqual([])
   })
 })
 
