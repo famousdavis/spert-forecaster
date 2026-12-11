@@ -9,7 +9,15 @@ import { initializeApp, type FirebaseApp } from 'firebase/app'
 import { connectFirestoreEmulator, initializeFirestore, memoryLocalCache, type Firestore } from 'firebase/firestore'
 
 export const EMULATOR_PORT = Number(process.env.FX_EMULATOR_PORT ?? '0')
-export const PROJECT_ID = process.env.FX_EMULATOR_PROJECT ?? 'demo-acct-fx2'
+export let PROJECT_ID = process.env.FX_EMULATOR_PROJECT ?? 'demo-acct-fx2'
+
+/**
+ * A test file's own project id on the one emulator (the deployed rules apply to every project id it serves), so files
+ * that run at the same time never clear or count each other's documents. Call before the first `asUser`.
+ */
+export function setEmulatorProject(suffix: string): void {
+  PROJECT_ID = `${process.env.FX_EMULATOR_PROJECT ?? 'demo-acct-fx2'}-${suffix}`
+}
 const HOST = '127.0.0.1'
 
 const clients = new Map<string, { app: FirebaseApp; db: Firestore }>()
@@ -50,6 +58,27 @@ export async function rawIds(col: string): Promise<string[]> {
   })
   const j = (await r.json()) as { documents?: { name: string }[] }
   return (j.documents ?? []).map((d) => d.name.split('/').pop() ?? '')
+}
+
+/** Writes a document with rules bypassed (the emulator's owner token): a state another release or person left. */
+export async function rawSet(col: string, id: string, data: Record<string, unknown>): Promise<void> {
+  const r = await fetch(`http://${HOST}:${EMULATOR_PORT}/v1/projects/${PROJECT_ID}/databases/(default)/documents/${col}/${encodeURIComponent(id)}`, {
+    method: 'PATCH', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: (encode(data) as { mapValue: { fields: unknown } }).mapValue.fields }),
+  })
+  if (!r.ok) throw new Error(`rawSet ${r.status} ${await r.text()}`)
+}
+
+/** A value in the REST API's typed form. */
+function encode(v: unknown): unknown {
+  if (v === null) return { nullValue: null }
+  if (typeof v === 'string') return { stringValue: v }
+  if (typeof v === 'boolean') return { booleanValue: v }
+  if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v }
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(encode) } }
+  const fields: Record<string, unknown> = {}
+  for (const [k, x] of Object.entries(v as object)) if (x !== undefined) fields[k] = encode(x)
+  return { mapValue: { fields } }
 }
 
 /** A Storage for node. */

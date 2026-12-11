@@ -6,12 +6,13 @@ import { BOOT_KEY, OLD_MODE_KEY, lsGet, lsRemove, readOldMode } from './keys'
 import { withAccountLock } from './lock'
 import type { AccountRows } from './accountRows'
 import { identifyLegacy } from './legacy'
+import { docContent, projectContent } from './fingerprint'
 import { legacyItemsFrom, localItems, readItem, removeItem, unsentItems, type Item } from './items'
 import { isOnPage } from './onResultScreen'
 import { forgetMigrationIds, recognise, type Recognition } from './recognise'
 import {
   addMovedLine, candidateKey, getDismissed, getRecord, listRecords, pendingForAnyUid, putRecord, removeRecord,
-  type ListedRecord,
+  removeUnsent, type ListedRecord,
 } from './records'
 
 /**
@@ -27,7 +28,8 @@ import {
  *    moved line; on a mismatch the record goes and the item is a candidate again; an item gone drops its `moved` or
  *    `kept` record (P5). A later listing resolves nothing: a `moved` record waits for its result screen's Close, or,
  *    if that page died or its session ended, for the next phase. At every listing `pending` records go to the retry.
- * 3. Identify this uid's legacy records (`legacy.ts`).
+ * 3. Identify this uid's legacy records (`legacy.ts`), through the recogniser's rungs (K4, FX7), and its held unsent
+ *    changes (`identifyUnsent`, K4, FX8).
  * 4. Candidates from the three sources alike (K4): readable; no `pending` record of ANY account; no unchanged `kept`
  *    record of this uid; not recognised. "May already be in your account" and dismissed ones are listed, uncounted.
  * 5. At the phase only: D10 (`d10`), and the uid's `spert-migration-ids` entry is forgotten.
@@ -101,6 +103,25 @@ function resolveRecords(uid: string, now: number, atPhase: boolean): ListedRecor
   return pending
 }
 
+/**
+ * Step 3, held unsent changes (K4 as it stands for them, contract §19 2026-12-11; FX8): a hold equal in content to its
+ * own account item (the row of its `sourceId`, owned or member: rung (a)) is a recognised earlier upload, its write
+ * having reached the account after all (a flush that timed out after sending). It is not a candidate, so it is neither
+ * counted nor opens the offer, and its hold is REMOVED as identified, as an identified legacy copy is (D24 W-Q1): a hold
+ * keeps changes that had not reached the account (§8.1, §8.3), and this one has none. A hold with an upload record of
+ * this uid is left to its record; after the phase, one this page is moving or showing on its result screen (FX2) is
+ * left in place, unlisted.
+ */
+function identifyUnsent(uid: string, items: Item[], rows: AccountRows, atPhase: boolean): Item[] {
+  return items.filter((item) => {
+    const row = item.sourceId === undefined ? undefined : rows.get(item.sourceId)
+    if (!row || getRecord(uid, item.src, item.id) !== null) return true
+    if (docContent(row) !== projectContent(item.project, item.sprints)) return true
+    if (atPhase || !isOnPage(uid, item.src, item.id)) removeUnsent(uid, item.id)
+    return false
+  })
+}
+
 /** Step 4. */
 function toCandidates(uid: string, items: Item[], found: Map<string, Recognition>): Candidate[] {
   const dismissed = getDismissed(uid)
@@ -125,10 +146,11 @@ function listCandidatesLocked(uid: string, rows: AccountRows, now: number, atPha
   const first = localItems()
   const found = recordRecognised(uid, first.items, rows, first.originRef, now, atPhase)
   const pending = resolveRecords(uid, now, atPhase)
-  const legacy = identifyLegacy(uid, rows)
+  const legacy = identifyLegacy(uid, rows, atPhase)
   const local = localItems() // again: step 2 may have removed items (at the phase)
   const unsent = unsentItems(uid)
-  const candidates = toCandidates(uid, [...local.items, ...unsent.items, ...legacyItemsFrom(legacy.kept)], found)
+  const held = identifyUnsent(uid, unsent.items, rows, atPhase)
+  const candidates = toCandidates(uid, [...local.items, ...held, ...legacyItemsFrom(legacy.kept)], found)
   return {
     candidates,
     counted: candidates.filter((c) => c.counted).length,

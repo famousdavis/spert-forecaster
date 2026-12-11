@@ -11,6 +11,9 @@ import type { LegacyRecord } from './persistTarget'
 import { parseStoreState, prefOf, type BrowserData } from './browserStore'
 import { docContent, projectContent, projectFingerprint } from './fingerprint'
 import type { AccountRows } from './accountRows'
+import { matchedRows } from './recognise'
+import { getRecord } from './records'
+import { isOnPage } from './onResultScreen'
 
 /**
  * Identifying an account's legacy records against that account (ACCT26 BUILD-SPEC §5; D24 W-Q1, F3, L2-05). A legacy
@@ -19,15 +22,21 @@ import type { AccountRows } from './accountRows'
  * the browser's own (I3, F1).
  *
  * Over every record of the uid, ONE ROW PER PROJECT ID, the latest record's `at` winning (L2-05); older copies of that
- * id share the winner's fate. Against the latest raw rows the account can read (owned or member):
+ * id share the winner's fate. Each goes through the recogniser (K4, FX7) against the latest raw rows the account can
+ * read: the account row is the one with the same id (owned or member: the cached copy of that very document), else
+ * the owned rows the recogniser's rungs (b) and (c) name (`matchedRows`: a v0.55.1 upload that re-id'd the project).
  *
- * | Row | Result |
+ * | Account row | Result |
  * |---|---|
- * | same id, equal content | dropped (identified copy) |
- * | same id, differs, evidence of newer work | kept, offered, counted; labelled W-3 |
- * | same id, differs, no evidence | dropped (as v0.55.1 does) |
- * | no row | kept, offered, counted; "Saved here while you were signed in" |
+ * | equal content | dropped (identified copy) |
+ * | differs, evidence of newer work (against every row the rungs name) | kept, offered, counted; labelled W-3 |
+ * | differs, no evidence (against one of them) | dropped (as v0.55.1 does) |
+ * | none | kept, offered, counted; "Saved here while you were signed in" |
  * | unreadable | neither listed nor counted; left in its record |
+ *
+ * Rungs (b) and (c) are not tried for a row with an upload record of this uid (a move of it named a new document the
+ * rungs would find), nor, after the per-account phase, for a row this page is moving or showing on its result screen
+ * (`onResultScreen.ts`, FX2): the person's choice at Close decides what happens to it.
  *
  * Evidence of newer work (W-Q1): a sprint id the account row lacks, or a sprint's or the project's `updatedAt` later
  * than the account row's. A missing or unparseable time is no evidence.
@@ -162,21 +171,31 @@ export function readLegacyItem(uid: string, id: string): LegacyItem | null {
   return latestRows(readLegacyRecords(uid).records).get(id) ?? null
 }
 
+/** The account rows a legacy row is identified against: its own id's, else the rows rungs (b) and (c) name. */
+function accountRowsFor(uid: string, item: LegacyItem, rows: AccountRows, atPhase: boolean): Record<string, unknown>[] {
+  const same = rows.get(item.id)
+  if (same) return [same]
+  if (getRecord(uid, 'legacy', item.id) !== null || (!atPhase && isOnPage(uid, 'legacy', item.id))) return []
+  return matchedRows(uid, item.project, rows, item.originRef).map(([, row]) => row)
+}
+
 /**
- * Identifies this uid's legacy rows against `rows` (BUILD-SPEC §5): drops the identified ones from their records and
- * returns the kept ones. Run under the account lock, at every candidate listing.
+ * Identifies this uid's legacy rows against `rows` (BUILD-SPEC §5; K4, FX7): drops the identified ones from their
+ * records and returns the kept ones. Run under the account lock, at every candidate listing; only the per-account
+ * phase passes `atPhase`.
  */
-export function identifyLegacy(uid: string, rows: AccountRows): { kept: LegacyItem[]; unreadable: number } {
+export function identifyLegacy(uid: string, rows: AccountRows, atPhase = false): { kept: LegacyItem[]; unreadable: number } {
   const { records, unreadable } = readLegacyRecords(uid)
   const kept: LegacyItem[] = []
   for (const item of latestRows(records).values()) {
-    const row = rows.get(item.id)
-    if (!row) {
+    const against = accountRowsFor(uid, item, rows, atPhase)
+    if (against.length === 0) {
       kept.push({ ...item, label: 'absent' })
       continue
     }
-    const equal = docContent(row) === projectContent(item.project, item.sprints)
-    if (!equal && hasNewerWork(item.project, item.sprints, row)) {
+    const content = projectContent(item.project, item.sprints)
+    const covered = against.some((row) => docContent(row) === content || !hasNewerWork(item.project, item.sprints, row))
+    if (!covered) {
       kept.push({ ...item, label: 'differs' })
       continue
     }

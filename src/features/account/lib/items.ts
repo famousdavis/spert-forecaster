@@ -27,9 +27,10 @@ export interface Item {
   changeLog: ChangeLogEntry[]
   /** Its tile colour and archive, which travel with it. */
   pref?: ProjectPref
-  /** `unsent`: when it was held, and whether it was a project shared with the person. */
+  /** `unsent`: when it was held, whether it was a project shared with the person, and the account item it changes. */
   heldAt?: number
   shared?: boolean
+  sourceId?: string
   /** `legacy`: W-3 (`differs`) or "Saved here while you were signed in" (`absent`). */
   label?: LegacyItem['label']
 }
@@ -39,7 +40,7 @@ function fromUnsent(heldId: string, rec: HeldUnsent, browserOrigin: string): Ite
   return {
     src: 'unsent', id: heldId, name: rec.name, project: rec.project, sprints,
     fp: projectFingerprint(rec.project, sprints), originRef: browserOrigin, changeLog: [],
-    heldAt: rec.heldAt, shared: rec.shared,
+    heldAt: rec.heldAt, shared: rec.shared, sourceId: rec.sourceId,
     // Contract §3.4: the held project's colour and archive travel with it, under the account's cap (P7).
     ...(rec.pref ? { pref: rec.pref } : {}),
   }

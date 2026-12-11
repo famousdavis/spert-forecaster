@@ -19,7 +19,9 @@ import type { AccountRows } from './accountRows'
  * - (c) an owned row with the same `createdAt`, `_originRef` (this browser's dataset) and name: equal → recognised,
  *   else "may".
  *
- * Anything else stays a candidate.
+ * Anything else stays a candidate. Held items go through it too (K4): legacy rows are identified against the rows these
+ * rungs name (`legacy.ts`, FX7), and a held unsent change against its own account item, rung (a) (`perAccount.ts`,
+ * FX8).
  */
 
 export type Recognition = { kind: 'recognised'; accountId: string } | { kind: 'may' } | null
@@ -40,34 +42,48 @@ function mappedId(uid: string, id: string): string | null {
   return typeof v === 'string' && v !== '' ? v : null
 }
 
+const isOwned = (uid: string, row: Record<string, unknown> | undefined): row is Record<string, unknown> => row?.owner === uid
+
+/**
+ * Rungs (b) and (c): the owned rows they name for a project, equal or not, in the order the rungs try them. (b)'s row
+ * alone when the map names an owned one; else every row (c) names. Legacy rows are identified against these too
+ * (`legacy.ts`, FX7).
+ */
+export function matchedRows(
+  uid: string, project: Project, rows: AccountRows, originRef: string,
+): [string, Record<string, unknown>][] {
+  const mapped = mappedId(uid, project.id)
+  const mappedRow = mapped === null ? undefined : rows.get(mapped)
+  if (mapped !== null && isOwned(uid, mappedRow)) return [[mapped, mappedRow]]
+  if (originRef === '') return []
+  const out: [string, Record<string, unknown>][] = []
+  for (const [id, row] of rows) {
+    if (!isOwned(uid, row) || row.createdAt !== project.createdAt || row._originRef !== originRef || row.name !== project.name) continue
+    out.push([id, row])
+  }
+  return out
+}
+
 export function recognise(
   uid: string, project: Project, sprints: readonly Sprint[], rows: AccountRows, originRef: string,
 ): Recognition {
   const content = projectContent(project, sprints)
   const equal = (row: Record<string, unknown>) => docContent(row) === content
-  const owned = (row: Record<string, unknown> | undefined): row is Record<string, unknown> => row?.owner === uid
 
   const same = rows.get(project.id)
   if (same && equal(same)) return { kind: 'recognised', accountId: project.id }
-  if (owned(same)) return { kind: 'may' }
+  if (isOwned(uid, same)) return { kind: 'may' }
 
-  const mapped = mappedId(uid, project.id)
-  const mappedRow = mapped === null ? undefined : rows.get(mapped)
-  if (mapped !== null && owned(mappedRow)) return equal(mappedRow) ? { kind: 'recognised', accountId: mapped } : { kind: 'may' }
-
-  if (originRef === '') return null
-  let may = false
-  for (const [id, row] of rows) {
-    if (!owned(row) || row.createdAt !== project.createdAt || row._originRef !== originRef || row.name !== project.name) continue
-    if (equal(row)) return { kind: 'recognised', accountId: id }
-    may = true
-  }
-  return may ? { kind: 'may' } : null
+  const matched = matchedRows(uid, project, rows, originRef)
+  const hit = matched.find(([, row]) => equal(row))
+  if (hit) return { kind: 'recognised', accountId: hit[0] }
+  return matched.length > 0 ? { kind: 'may' } : null
 }
 
 /**
  * `spert-migration-ids` is read, never written (Step 1 §3.5). Once a uid has had its per-account phase its entry has
- * done its work (what it recognised now has a `kept` record), so the entry goes, and the key with the last one.
+ * done its work (a browser project it recognised now has a `kept` record; a legacy row it named got its W-Q1 verdict then),
+ * so the entry goes, and the key with the last one.
  */
 export function forgetMigrationIds(uid: string): void {
   const all = migrationIds()
