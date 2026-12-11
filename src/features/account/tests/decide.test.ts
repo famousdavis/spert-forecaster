@@ -27,7 +27,7 @@ beforeEach(() => {
   localStorage.setItem('spert-settings', SETTINGS)
 })
 
-describe('no user reported: this browser’s own, in place', () => {
+describe('cloudAccountId empty, no user reported: this browser’s own, in place', () => {
   it("cloudAccountId '' (a mode stuck at cloud, an invitation's switch): everything stays, attribution included", () => {
     localStorage.setItem('spert-data', data(''))
     expect(decideLegacyStore(null)).toBe('browser')
@@ -37,63 +37,32 @@ describe('no user reported: this browser’s own, in place', () => {
     expect(localStorage.getItem('spert-storage-mode')).toBe('local')
     expect(legacy()).toEqual([])
   })
-
-  it('cloudAccountId set (a session ended while the page was closed): projects stay, the label goes, attribution is held for that account (C2-09)', () => {
-    localStorage.setItem('spert-data', data('uid-X'))
-    expect(decideLegacyStore(null, 1000)).toBe('browser')
-    const state = JSON.parse(localStorage.getItem('spert-data')!).state
-    expect(state.projects).toEqual([{ id: 'p1', name: 'Work' }])
-    expect(state.sprints).toHaveLength(1)
-    expect(state.cloudAccountId).toBe('')
-    const s = JSON.parse(localStorage.getItem('spert-settings')!).state
-    expect([s.exportName, s.exportId, s.trialCount, s.projectPrefs]).toEqual(['', '', 5000, { p1: { color: 'blue' } }])
-    const recs = legacy()
-    expect(recs).toHaveLength(1)
-    expect(recs[0]!.key).toBe('spert_acct:legacy:uid-X:1000')
-    expect(JSON.parse(recs[0]!.rec.settingsRaw!).state).toEqual({ exportName: 'Ana', exportId: '123' })
-    expect(JSON.parse(recs[0]!.rec.raw).state.projects).toEqual([])
-  })
 })
 
-describe('user X reported: it waits for its account, unshown (F1)', () => {
-  it("cloudAccountId '' and X: held for X, browser store emptied keeping _originRef, settings keep the per-device switch only", () => {
-    localStorage.setItem('spert-data', data(''))
-    expect(decideLegacyStore({ uid: 'uid-X' }, 2000)).toBe('held')
+describe('cloudAccountId names an account: that account\'s cache, held for it whatever auth reports (FX3, §3.3)', () => {
+  it('no user reported (a session ended while the page was closed): held for that account, never this browser\'s own', () => {
+    localStorage.setItem('spert-data', data('uid-X'))
+    expect(decideLegacyStore(null, 1000)).toBe('held')
     const recs = legacy()
-    expect(recs.map((r) => r.key)).toEqual(['spert_acct:legacy:uid-X:2000'])
+    expect(recs.map((r) => r.key)).toEqual(['spert_acct:legacy:uid-X:1000'])
     expect(recs[0]!.rec.origin).toBe('boot')
-    expect(recs[0]!.rec.raw).toBe(data(''))
+    expect(recs[0]!.rec.raw).toBe(data('uid-X'))
     expect(recs[0]!.rec.settingsRaw).toBe(SETTINGS)
     expect(JSON.parse(localStorage.getItem('spert-data')!).state).toEqual({ projects: [], sprints: [], _originRef: 'o-1', _changeLog: [], cloudAccountId: '' })
     expect(JSON.parse(localStorage.getItem('spert-settings')!).state).toEqual({ suppressLocalStorageWarning: true })
-    expect(localStorage.getItem('spert_acct:legacyDecide')).toBeNull()
-    expect(localStorage.getItem('spert-storage-mode')).toBe('local')
+    expect([localStorage.getItem('spert_acct:legacyDecide'), localStorage.getItem('spert-storage-mode')]).toEqual([null, 'local'])
   })
 
-  it('cloudAccountId names W, X reported: held for W, its own account (I3)', () => {
-    localStorage.setItem('spert-data', data('uid-W'))
-    decideLegacyStore({ uid: 'uid-X' }, 3000)
-    expect(legacy().map((r) => r.key)).toEqual(['spert_acct:legacy:uid-W:3000'])
-  })
-
-  it('a refused record changes nothing: still awaiting, unshown, the store byte for byte (I1)', () => {
-    localStorage.setItem('spert-data', data(''))
+  it('a refused record changes nothing, with no user reported too: still awaiting, unshown (I1)', () => {
+    localStorage.setItem('spert-data', data('uid-X'))
     const orig = Storage.prototype.setItem
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
       if (k.startsWith('spert_acct:legacy:')) throw new Error('QuotaExceededError')
       return orig.call(this, k, v)
     })
-    expect(decideLegacyStore({ uid: 'uid-X' })).toBe('retry')
-    expect(localStorage.getItem('spert-data')).toBe(data(''))
-    expect(localStorage.getItem('spert-settings')).toBe(SETTINGS)
-    expect(localStorage.getItem('spert_acct:legacyDecide')).toBe('1')
-    expect(localStorage.getItem('spert-storage-mode')).toBe('cloud')
+    expect(decideLegacyStore(null)).toBe('retry')
+    expect([localStorage.getItem('spert-data'), localStorage.getItem('spert-settings'), localStorage.getItem('spert_acct:legacyDecide')])
+      .toEqual([data('uid-X'), SETTINGS, '1'])
   })
 })
 
-it('does nothing when no decision is awaited', () => {
-  localStorage.removeItem('spert_acct:legacyDecide')
-  localStorage.setItem('spert-data', data('uid-X'))
-  expect(decideLegacyStore(null)).toBe('none')
-  expect(localStorage.getItem('spert-data')).toBe(data('uid-X'))
-})

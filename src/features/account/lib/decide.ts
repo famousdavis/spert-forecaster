@@ -12,20 +12,23 @@ import {
 } from './persistTarget'
 
 /**
- * The decision about a cloud-mode store left by v0.55.1 or earlier (ACCT26 D24 W-Q0; F1, F2, F5; C2-09). The boot
- * phase left `spert-data` and `spert-settings` in place, unshown and unwritten (`legacyDecide`). **Auth's first report
- * in this page decides them**, once:
+ * The decision about a cloud-mode store left by v0.55.1 or earlier (ACCT26 D24 W-Q0; F1, F2, F5; FX3). The boot
+ * phase left `spert-data` and `spert-settings` in place, unshown and unwritten (`legacyDecide`).
  *
- * - **No user reported:** no session lives in this browser, so the store is what every release since it was written
- *   has shown signed out and editable (Omar's mode stuck at `cloud` before v0.24.2; Ivy's invitation switch since
- *   v0.26.0). It stays where it is as this browser's own, `cloudAccountId` cleared so the router reads it as such.
- *   Settings stay too, except Export Attribution when `cloudAccountId` names an account: an account was live here, so
- *   the value is that person's (C2-09). It is held for that account (W-Q2's fill) and cleared from the browser's.
- * - **User X reported:** the store is an account's view, X's (or `cloudAccountId`'s): moved aside for that account
- *   (`origin: 'boot'`), read back, then the browser store is rewritten empty (keeping `_originRef`) and the browser
- *   settings keep only their per-device fields. Whatever happens next (a Terms sign-out, "Continue without signing
- *   in"), it waits for its account and never becomes the browser's (F1). If storage refuses the record, nothing
- *   changes and the next report decides again: the store stays unshown and unwritten.
+ * - **`cloudAccountId` names an account:** the store is that account's cache (contract §3.3: W-Q0 covers an EMPTY
+ *   `cloudAccountId` only; I2, I8). It is held for that account whatever auth reports, as the router holds a local-mode
+ *   store with a label (`persistTarget.ts` `browserStoreUsable`): never shown signed out, never this browser's own, and
+ *   identified against that account when it signs in (W-Q1, `legacy.ts`). Its settings go with it (W-Q2's fill reads
+ *   them there).
+ * - **`cloudAccountId` empty, no user reported:** no session lives in this browser, so the store is what every release
+ *   since it was written has shown signed out and editable (Omar's mode stuck at `cloud` before v0.24.2; Ivy's
+ *   invitation switch since v0.26.0). It stays where it is as this browser's own, settings included.
+ * - **`cloudAccountId` empty, user X reported:** the store is an account's view, X's: held for X.
+ *
+ * Held means: moved aside for that account (`origin: 'boot'`), read back, then the browser store is rewritten empty
+ * (keeping `_originRef`) and the browser settings keep only their per-device fields. Whatever happens next (a Terms
+ * sign-out, "Continue without signing in"), it waits for its account and never becomes the browser's (F1). If storage
+ * refuses the record, nothing changes and the next report decides again: the store stays unshown and unwritten.
  *
  * The mode key is written `local` only after the decision (F2, L2-03), for a rollback to v0.55.1 (Rev-ACCT-FC-L-08).
  */
@@ -54,23 +57,8 @@ function finish(result: Decision): Decision {
   return result
 }
 
-/** No user reported: the store stays where it is as this browser's own. */
-function keepAsBrowserOwn(f: Found, now: number): Decision {
-  if (f.cloudAccountId === '') return finish('browser')
-  const exportName = text(f.settings?.state?.exportName)
-  const exportId = text(f.settings?.state?.exportId)
-  if (exportName !== '' || exportId !== '') {
-    const held = JSON.stringify({ state: { exportName, exportId }, version: 0 })
-    if (!moveAsideForAccount(f.cloudAccountId, JSON.stringify(emptyBrowserStore(f.originRef)), 'boot', now, held)) return 'retry'
-    if (f.settings) lsSetJSON(SETTINGS_STORE_KEY, { ...f.settings, state: { ...f.settings.state, exportName: '', exportId: '' } })
-  }
-  if (f.data) lsSetJSON(PROJECT_STORE_KEY, { ...f.data, state: { ...f.data.state, cloudAccountId: '' } })
-  return finish('browser')
-}
-
-/** User X reported: the store is an account's view, held for that account; the browser's own starts empty. */
-function holdForItsAccount(f: Found, reportedUid: string, now: number): Decision {
-  const uid = f.cloudAccountId !== '' ? f.cloudAccountId : reportedUid
+/** The store is account `uid`'s view, held for that account; the browser's own starts empty. */
+function holdForItsAccount(f: Found, uid: string, now: number): Decision {
   const raw = f.dataRaw ?? JSON.stringify(emptyBrowserStore(f.originRef))
   if (!moveAsideForAccount(uid, raw, 'boot', now, f.settingsRaw ?? undefined)) return 'retry'
   if (!lsSetJSON(PROJECT_STORE_KEY, emptyBrowserStore(f.originRef))) return 'retry'
@@ -91,5 +79,7 @@ export function decideLegacyStore(report: { uid: string } | null, now = Date.now
     dataRaw, data, settingsRaw, settings: parse(settingsRaw),
     cloudAccountId: text(data?.state?.cloudAccountId), originRef: text(data?.state?._originRef),
   }
-  return report === null ? keepAsBrowserOwn(found, now) : holdForItsAccount(found, report.uid, now)
+  // FX3: a labelled store is its account's, whatever auth reports; only an unlabelled one waits for the report.
+  const owner = found.cloudAccountId !== '' ? found.cloudAccountId : report?.uid ?? null
+  return owner === null ? finish('browser') : holdForItsAccount(found, owner, now)
 }

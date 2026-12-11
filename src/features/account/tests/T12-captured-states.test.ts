@@ -15,6 +15,7 @@
 //   v0464-signed-out-stale-acceptance.json                   b67004275c038c1704feb6bb2c446e80
 //   v0241-signout-stuck-cloud-mode.json                      5e3f96883d544d345afd0f41251d84bc
 //   v0241-cloud-to-local-kept-view.json                      3f8edf6d1feadf13cff5fcf3f46f426a
+//   v0551-cloud-signed-out-editing.json                      2f72107eae992b65d9a6482b1c8ea892
 // Both phases: the boot phase (run twice: it runs once), then auth's first report where a decision waits. For each:
 // nothing is deleted unidentified; signed out, only this browser's own projects are shown; held work is held for its
 // own account only. (The legacy verdicts and Cloud-loaded states are in T12-legacy.test.ts.)
@@ -105,13 +106,17 @@ describe('local-mode states: this browser\'s own, shown signed out, nothing wait
 })
 
 describe('cloud-mode states: unshown and unwritten until auth\'s first report decides (D24 W-Q0, F1, F2)', () => {
-  const CLOUD = [
+  const UNLABELLED = [
     'v0551-cloud-first-load-pending', // cloudAccountId '' (mode-cloud-only)
-    'v0551-cloud-first-load-pending-reload', // cloudAccountId names Alice
     'v0464-cloud-no-cloudaccountid', // no cloudAccountId field at all
     'v0241-signout-stuck-cloud-mode', // C-02: the stuck-mode era
     'v0551-invitation-landing-empty-browser', // L-02: an invitation's switch, never signed in
   ]
+  const LABELLED = [
+    'v0551-cloud-first-load-pending-reload', // cloudAccountId names Alice, the session restoring
+    'v0551-cloud-signed-out-editing', // cloudAccountId names Alice, the session gone, edited signed out (C-06)
+  ]
+  const CLOUD = [...UNLABELLED, ...LABELLED]
 
   it.each(CLOUD)('%s: before any report, nothing of it is shown and nothing is moved', async (name) => {
     const c = put(name)
@@ -121,11 +126,20 @@ describe('cloud-mode states: unshown and unwritten until auth\'s first report de
     expect([heldIds(ALICE), heldIds(BOB)]).toEqual([[], []])
   })
 
-  it.each(CLOUD)('%s: no user reported → this browser\'s own, shown as v0.55.1 showed it', async (name) => {
+  it.each(UNLABELLED)('%s: no user reported → this browser\'s own, shown as v0.55.1 showed it', async (name) => {
     const c = put(name)
     expect(decideLegacyStore(null, 1000)).toBe('browser')
     expect(await shownSignedOut()).toEqual(projectIdsOf(c.localStorage['spert-data']))
     nothingDeletedUnidentified(c, null)
+  })
+
+  it.each(LABELLED)('%s: no user reported → that account\'s cache, held for Alice only, never shown signed out (FX3, §3.3)', async (name) => {
+    const c = put(name)
+    expect(decideLegacyStore(null, 1000)).toBe('held')
+    expect([heldIds(ALICE), heldIds(BOB)]).toEqual([projectIdsOf(c.localStorage['spert-data']), []])
+    expect(readLegacyRecords(ALICE).records.map((r) => r.rec.origin)).toEqual(['boot'])
+    expect(await shownSignedOut()).toEqual([])
+    nothingDeletedUnidentified(c, ALICE)
   })
 
   it.each([
@@ -133,6 +147,7 @@ describe('cloud-mode states: unshown and unwritten until auth\'s first report de
     ['v0464-cloud-no-cloudaccountid', ALICE, ALICE],
     ['v0241-signout-stuck-cloud-mode', ALICE, ALICE],
     ['v0551-cloud-first-load-pending-reload', BOB, ALICE], // cloudAccountId names its account, whoever reported
+    ['v0551-cloud-signed-out-editing', BOB, ALICE],
   ])('%s: %s reported → held for %s only, never shown signed out', async (name, reported, owner) => {
     const c = put(name)
     expect(decideLegacyStore({ uid: reported }, 1000)).toBe('held')

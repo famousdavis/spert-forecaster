@@ -141,15 +141,17 @@ describe('one row per id across records (L2-05), and whose records they are', ()
     expect((await listCandidates(ALICE, new Map())).candidates.length).toBeGreaterThan(0)
   })
 
-  it('the first report decides: no user → this browser\'s own (nothing held); X → held for X only, Y never sees it', async () => {
-    adopt('v0551-cloud-cache-account-lacks-project')
-    expect(decideLegacyStore(null, 5000)).toBe('browser')
-    expect(lsEntries('spert_acct:legacy:').filter(([, v]) => (v as { raw: string }).raw.includes('Offline Create'))).toEqual([])
-    localStorage.clear()
-    adopt('v0551-cloud-cache-account-lacks-project')
-    decideLegacyStore({ uid: 'uid-bob' }, 5000) // cloudAccountId names Alice: the store is hers, whoever reported
-    expect((await listCandidates('uid-bob', new Map())).candidates).toEqual([])
-    expect((await listCandidates(ALICE, new Map())).candidates.map((c) => c.src)).toContain('legacy')
+  it('a labelled store is its account\'s whatever the first report (FX3): no user → held for Alice; Bob → held for Alice; Bob never sees it', async () => {
+    for (const report of [null, { uid: 'uid-bob' }]) {
+      localStorage.clear()
+      adopt('v0551-cloud-cache-account-lacks-project') // cloudAccountId names Alice
+      expect(decideLegacyStore(report, 5000)).toBe('held')
+      expect(lsEntries('spert_acct:legacy:').map(([k, v]) => [k.split(':')[2], (v as { origin: string }).origin])).toEqual([[ALICE, 'boot']])
+      setPersistTarget('browser')
+      expect((await projectStorage.getItem('spert-data'))?.state.projects).toEqual([])
+      expect((await listCandidates('uid-bob', new Map())).candidates).toEqual([])
+      expect((await listCandidates(ALICE, new Map())).candidates.map((c) => c.src)).toContain('legacy')
+    }
   })
 })
 

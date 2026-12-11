@@ -3,7 +3,7 @@
 // See LICENSE file in the project root for full license text.
 
 // The recogniser (BUILD-SPEC §6; F3, L-03, C-07) over CAPTURED stores (fixtures/, copied unchanged; synthetic data):
-//   v0551-cloud-loaded.json                       e089871513b88f30dc5afe4639c4ebdb
+//   v0464-cloud-no-cloudaccountid.json            1e40f7581346f3265a84f332001fc370
 //   v0551-mid-upload-migration-ids.json           5799639d6396b53312f617a646fd94e9
 //   v0548-failed-upload.json                      dcd0e58ac6632e3b6009073890f8ef79
 //   v0548-failed-upload-then-local-edit.json      bdf9a2acbacc5d2be683173a4a7a9592
@@ -37,15 +37,17 @@ beforeEach(() => localStorage.clear())
 
 describe('rung (a): the same id', () => {
   it('F3: equal content under ANY readable row (owned or member) is recognised, kept, never counted', async () => {
-    const rows = adopt('v0551-cloud-loaded')
-    decideLegacyStore(null, 5000) // no user at the first report: the view is this browser's own (W-Q0)
+    // An UNLABELLED cloud-mode store (v0.46.4 wrote no cloudAccountId): no user at the first report, it is this
+    // browser's own (W-Q0). A labelled one (v0.55.1's) would be held for its account instead (FX3).
+    const rows = adopt('v0464-cloud-no-cloudaccountid')
+    decideLegacyStore(null, 5000)
     expect(await view(rows)).toEqual([])
     const shared = [...rows].find(([, r]) => r.owner !== ALICE)![0]
     expect(getRecord(ALICE, 'local', shared)).toMatchObject({ state: 'kept', accountId: shared })
   })
 
   it('owned and different: "May already be in your account", uncounted; a member row that differs is no rung', async () => {
-    const rows = adopt('v0551-cloud-loaded')
+    const rows = adopt('v0464-cloud-no-cloudaccountid')
     decideLegacyStore(null, 5000)
     for (const row of rows.values()) row.name = `${String(row.name)} (renamed in the account)`
     const owned = [...rows.values()].filter((r) => r.owner === ALICE).length
