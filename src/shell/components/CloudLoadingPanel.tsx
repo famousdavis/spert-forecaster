@@ -5,7 +5,7 @@
 'use client'
 
 import type { TabId } from './TabNavigation'
-import { RestoreTimeoutBody, UnreachableBody, WAIT_BOX } from '@/features/account/components/AccountBody'
+import { RestoreTimeoutBody, UnreachableBody, WAIT_BOX, useWaitLive } from '@/features/account/components/AccountBody'
 
 // The tabs that show or edit project data. Settings and About stay usable while the account restores or loads; in
 // Settings, Export Projects shows this panel in place of its list (FX6), and signed out while this browser's settings
@@ -19,6 +19,8 @@ export const PROJECT_DATA_TABS: ReadonlySet<TabId> = new Set<TabId>(['projects',
 export const PANEL_TEXT = {
   loading: 'Loading your projects from the cloud…',
 } as const
+
+const POLITE_STATUS = { role: 'status', 'aria-live': 'polite' } as const
 
 /** What the waiting body shows: the loading line, §9.1's restore timeout, or §9.4's unreachable account. */
 export type AccountWait = 'loading' | 'timeout' | 'unreachable'
@@ -37,13 +39,15 @@ interface CloudLoadingPanelProps {
  * The project tabs' body while the account restores (§9.1, I10) or, signed in, until its first load succeeds (§9.4,
  * I11), or signed out while this browser's store is held (FX5): the frame's loading state (FRAME §7, "Loading"), never
  * this browser's projects and never an empty list. Settings' Export Projects shows it too (FX6), and its account-held
- * sections while this browser's settings are held (FX17).
+ * sections while this browser's settings are held (FX17). Inside `QuietWait` it shows the same words with no live region:
+ * Settings announces its waiting line once (FX20).
  */
 export function CloudLoadingPanel({ wait, onRetryLoad, onRetryRestore, onContinue }: CloudLoadingPanelProps) {
+  const live = useWaitLive(POLITE_STATUS)
   if (wait === 'timeout') return <RestoreTimeoutBody onTryAgain={onRetryRestore} onContinue={onContinue} />
   if (wait === 'unreachable') return <UnreachableBody onTryAgain={onRetryLoad} />
   return (
-    <div role="status" aria-live="polite" className={WAIT_BOX}>
+    <div {...live} className={WAIT_BOX}>
       <p data-testid="cloud-load-message">{PANEL_TEXT.loading}</p>
     </div>
   )
