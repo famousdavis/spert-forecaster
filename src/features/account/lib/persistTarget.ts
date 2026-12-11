@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react'
 import type { PersistStorage, StorageValue } from 'zustand/middleware'
 import { runBootPhase } from './boot'
 import { moveInChunks } from './chunkedMove'
-import { awaitsLegacyDecision, hasHint, legacyKey, legacyPrefix, lsGet, lsKeys, lsJSON, lsSet, lsSetJSON } from './keys'
+import { awaitsLegacyDecision, freshLegacyKey, hasHint, legacyKey, legacyPrefix, lsGet, lsKeys, lsJSON, lsSet, lsSetJSON } from './keys'
 
 /**
  * Where the two persisted stores read and write (ACCT26, v0.56.0; BUILD-SPEC §3). One project store and one settings
@@ -189,6 +189,10 @@ export interface LegacyRecord {
  * Moves a `spert-data` string aside for `uid` (`origin: 'later'`), unless a record of that uid already holds the same
  * bytes. Returns false when storage refused the record: the caller then moves it one project at a time
  * (`moveInChunks`), and if that stops too, leaves `spert-data` as it is.
+ *
+ * FX21: it never writes over a different record. If `{at}` already holds other content (another store moved for this
+ * uid in the same millisecond, in this page or another tab), the record takes the next free key, `{at}:{i}`
+ * (`freshLegacyKey`), which sorts after it.
  */
 export function moveAsideForAccount(uid: string, raw: string, origin: LegacyRecord['origin'], now = Date.now(), settingsRaw?: string, live = false): boolean {
   for (const k of lsKeys(legacyPrefix(uid))) {
@@ -196,9 +200,12 @@ export function moveAsideForAccount(uid: string, raw: string, origin: LegacyReco
     if (r && r.raw === raw && r.settingsRaw === settingsRaw) return true
   }
   const rec: LegacyRecord = { origin, at: now, raw, ...(settingsRaw === undefined ? {} : { settingsRaw }), live }
-  const key = legacyKey(uid, now)
-  if (!lsSetJSON(key, rec)) return false
-  return lsGet(key) === JSON.stringify(rec)
+  const value = JSON.stringify(rec)
+  let key = legacyKey(uid, now)
+  const there = lsGet(key)
+  if (there !== null && there !== value) key = freshLegacyKey(uid, now)
+  if (!lsSet(key, value)) return false
+  return lsGet(key) === value
 }
 
 /**

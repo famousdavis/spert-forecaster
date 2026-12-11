@@ -167,7 +167,12 @@ function startMove(uid: string, origin: LegacyRecord['origin'], now: number, liv
   }
 }
 
-/** Writes the move's record: the store's other fields as they are now, what has moved so far, the settings; read back. */
+/**
+ * Writes the move's record: the store's other fields as they are now, what has moved so far, the settings; read back.
+ * FX21: never over a different record. The key must be free, or hold what this move last wrote (or found) there; if
+ * anything else is there (another move in the same millisecond, another tab's write), the record goes to the next free
+ * key, holding everything this move has moved so far: more copies, never fewer.
+ */
 function save(m: Move, s: Store): boolean {
   const rec: LegacyRecord = {
     origin: m.origin, at: m.at, raw: JSON.stringify({ ...s.env, state: { ...s.state, projects: m.projects, sprints: m.sprints } }),
@@ -175,6 +180,8 @@ function save(m: Move, s: Store): boolean {
   }
   const value = JSON.stringify(rec)
   if (value === m.written) return true
+  const there = lsGet(m.key)
+  if (there !== null && there !== m.written) m.key = freshLegacyKey(m.uid, m.at)
   if (!lsSet(m.key, value) || lsGet(m.key) !== value) return false
   m.written = value
   return true
