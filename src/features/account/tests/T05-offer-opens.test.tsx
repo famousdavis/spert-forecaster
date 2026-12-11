@@ -84,6 +84,26 @@ describe('after an interactive sign-in (§7.2)', () => {
     expect(open()?.open).toBe(false)
   })
 
+  it('held unsent changes for this account open it', async () => {
+    localStorage.setItem('spert_acct:unsent:uid-a:h1', JSON.stringify({
+      sourceId: 'a-1', name: 'Held', shared: false, heldAt: 1, project: project('a-1', 'Held'), sprints: [],
+    }))
+    await settle('uid-a', 'interactive')
+    await waitFor(() => expect(open()).toMatchObject({ open: true, d10: false }))
+  })
+
+  it('kept legacy rows only (FX11 X-L18, C-12): listed and counted, but never open it by themselves', async () => {
+    seedBrowser([])
+    localStorage.setItem('spert_acct:legacy:uid-a:1', JSON.stringify({
+      origin: 'boot', at: 1,
+      raw: JSON.stringify({ state: { projects: [project('l-1', 'Saved while signed in')], sprints: [], _originRef: 'o', _changeLog: [], cloudAccountId: '' }, version: 0 }),
+    }))
+    await settle('uid-a', 'interactive')
+    await act(async () => {})
+    expect(seenRef.current?.candidates.map((c) => [c.src, c.counted])).toEqual([['legacy', true]])
+    expect(open()?.open).toBe(false)
+  })
+
   it('two people, one page: the first person\'s edits never open the offer for the second', async () => {
     markTouched('p-mine')
     await settle('uid-a', 'interactive')

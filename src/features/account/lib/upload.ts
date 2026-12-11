@@ -35,7 +35,7 @@ import { SESSION_ENDED, currentSessionEnd, sessionGeneration, untilSessionEnds }
  *    this uid, new sprint ids, the item's `_originRef`, and its `_changeLog` plus the `cloud-migration` import entry
  *    naming the browser id (W-Q3). Registered as a `move`, never holdable (I7).
  * 4. One masked settings write after a fresh server read (`accountSettings.ts`): colour and archive (P7), order (F6),
- *    the fills (W-Q4, W-Q2).
+ *    W-Q4's fills (never Export Attribution: W-Q2 as amended).
  * 5. `moved`. Nothing leaves this browser here: the result screen's Close removes each moved item only on a
  *    fingerprint match (R1), or keeps it ("Keep a copy in this browser"). Until Close no later listing resolves the
  *    record or writes one for an item of this move (`onResultScreen.ts`, FX2); a page that dies, or a session that

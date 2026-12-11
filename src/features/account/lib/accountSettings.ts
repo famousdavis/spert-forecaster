@@ -15,11 +15,11 @@ import { MAX_PROJECT_PREFS, type ProjectPref, type ProjectPrefField } from '@/sh
  *   goes ahead, and the result screen says so with W-2);
  * - F6: its new id appended to `projectOrder`, which is seeded with the order shown now if the account has none.
  *   Nothing else writes the order at a settle (I12);
- * - W-Q4 (C2-10): each of the seven settings the account document LACKS, from this browser's own settings record;
- * - W-Q2: an EMPTY account `exportName` / `exportId`, each from this browser's own. Never a replacement.
+ * - W-Q4 (C2-10): each of the seven settings the account document LACKS, from this browser's own settings record.
  *
- * And W-Q2 at the first settle: an empty account attribution from the person's own old cloud-mode store
- * (`attributionFill`).
+ * A move never writes Export Attribution (`exportName`, `exportId`): D24 W-Q2 as amended on 2026-12-11. Only the
+ * first settle fills an empty account attribution, from the person's own old cloud-mode store (`attributionFill`,
+ * `settle.ts`).
  */
 
 export interface MaskedWrite { payload: Record<string, unknown>; mask: FieldPath[] }
@@ -49,7 +49,7 @@ function add(w: MaskedWrite, field: string, value: unknown): void {
   w.mask.push(new FieldPath(field))
 }
 
-/** W-Q2: each EMPTY account attribution field filled from `source`, never replaced. */
+/** W-Q2 at the first settle: each EMPTY account attribution field filled from `source`, never replaced. */
 export function attributionFill(fresh: Record<string, unknown>, source: Record<string, unknown> | null): MaskedWrite {
   const w: MaskedWrite = { payload: {}, mask: [] }
   for (const f of ATTRIBUTION_FIELDS) {
@@ -76,10 +76,10 @@ export function moveSettingsWrite(fresh: Record<string, unknown>, opts: {
   pref?: ProjectPref
   /** The account's projects in the order shown now (F6's seed). */
   shownOrder: readonly string[]
-  /** This browser's own settings record (W-Q4, W-Q2). */
+  /** This browser's own settings record (W-Q4; never its Export Attribution). */
   browser: Record<string, unknown> | null
 }): MoveSettingsWrite {
-  const w = attributionFill(fresh, opts.browser)
+  const w: MaskedWrite = { payload: {}, mask: [] }
   const prefsRefused = opts.pref ? !addPref(w, fresh, opts.newId, opts.pref) : false
 
   const base = isStrings(fresh.projectOrder) ? (fresh.projectOrder as string[]) : [...opts.shownOrder]
