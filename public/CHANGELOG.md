@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.56.2 - 2026-12-22
+
+### Changed
+- **Connect AI needs a new code once.** The first time you use Connect AI after this update, SPERT® Forecaster starts a new session, so give your AI assistant the new code. After that, it reconnects as before.
+
 ## v0.56.1 - 2026-12-21
 
 ### Fixed

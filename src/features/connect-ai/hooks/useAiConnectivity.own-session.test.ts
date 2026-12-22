@@ -25,6 +25,8 @@ const relay = vi.hoisted(() => ({
   teardownFails: false,
   /** Set to hold the next server reads until it resolves. */
   readGate: null as Promise<void> | null,
+  /** Set to hold the next creates and snapshot writes until it resolves. */
+  setGate: null as Promise<void> | null,
   ended: [] as string[],
   onTeardown: (_id: string): void => {},
 }))
@@ -41,6 +43,7 @@ vi.mock('firebase/firestore', () => {
     serverTimestamp: () => SERVER_TIME,
     setDoc: async (ref: Ref, data: Data) => {
       relay.writes.push(`set ${ref.path}`)
+      await relay.setGate
       relay.docs.set(ref.path, stamp(data))
     },
     updateDoc: async (ref: Ref, data: Data) => {
@@ -148,7 +151,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   relay.docs.clear()
   relay.listeners.clear()
-  Object.assign(relay, { writes: [], ended: [], readFails: false, teardownFails: false, readGate: null, onTeardown: () => {} })
+  Object.assign(relay, { writes: [], ended: [], readFails: false, teardownFails: false, readGate: null, setGate: null, onTeardown: () => {} })
   vi.spyOn(console, 'error').mockImplementation(() => {})
   localStorage.clear()
   useProjectStore.setState({
@@ -216,6 +219,34 @@ describe('a session this browser creates is recorded', () => {
     expect(await started).toBe(false)
     expect(view.result.current.sessionState.sessionActive).toBe(false)
     expect([carriedOn(id), storedId(), storedRecord(), relay.docs.has(pathOf(id))]).toEqual([[], null, null, false])
+  })
+
+  it('a sign-out during that read that cannot end the session leaves no record of it', async () => {
+    const view = await loadPage()
+    let open!: () => void
+    relay.readGate = new Promise((r) => { open = r })
+    relay.teardownFails = true
+    let started!: Promise<boolean>
+    await act(async () => { started = view.result.current.startSession(true) })
+    const id = storedId()!
+    await signOut()
+    await act(async () => { open() })
+    await settle()
+    expect([await started, storedRecord(), localStorage.getItem(PENDING_KEY)]).toEqual([false, null, id])
+  })
+
+  it('a sign-out before the create lands: the session is ended once it has', async () => {
+    const view = await loadPage()
+    let land!: () => void
+    relay.setGate = new Promise((r) => { land = r })
+    let started!: Promise<boolean>
+    await act(async () => { started = view.result.current.startSession(true) })
+    const id = storedId()!
+    await signOut()
+    expect(relay.docs.has(pathOf(id))).toBe(false) // nothing there yet for that sign-out to end
+    await act(async () => { land() })
+    await settle()
+    expect([await started, relay.docs.has(pathOf(id)), relay.ended]).toEqual([false, false, [id, id]])
   })
 })
 
