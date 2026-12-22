@@ -33,7 +33,7 @@ vi.mock('firebase/firestore', () => ({
   setDoc: hoisted.setDoc,
   updateDoc: hoisted.updateDoc,
   deleteDoc: hoisted.deleteDoc,
-  getDoc: hoisted.getDoc,
+  getDocFromServer: hoisted.getDoc,
   onSnapshot: hoisted.onSnapshot,
   serverTimestamp: () => '__serverTimestamp__',
 }))
@@ -47,12 +47,13 @@ import { useProjectStore } from '@/shared/state/project-store'
 import { useForecastResultsStore } from '@/shared/state/forecast-results-store'
 import { useAiConnectivity } from './useAiConnectivity'
 import {
-  AI_CONSENT_KEY, AI_CONSENT_VERSION, AI_SESSION_ID_KEY, SNAPSHOT_DEBOUNCE_MS,
+  AI_CONSENT_KEY, AI_CONSENT_VERSION, AI_SESSION_CREATED_KEY, AI_SESSION_ID_KEY, SNAPSHOT_DEBOUNCE_MS,
 } from '../constants'
 
 const PROJECT_ID = 'p1'
 const SESSION_ID = 'stored-session'
 const T = '2026-01-01T00:00:00.000Z'
+const CREATED = { seconds: 1_700_000_000, nanoseconds: 123_000 }
 
 const pathOf = (call: unknown[]) => (call[0] as { path: string }).path
 const snapshotWrites = () => hoisted.setDoc.mock.calls.filter((c) => pathOf(c).includes('/snapshot/'))
@@ -78,13 +79,15 @@ const refuse = async (): Promise<undefined> => {
 const record = (read: boolean, version: number = AI_CONSENT_VERSION) =>
   JSON.stringify({ version, date: T, read })
 
-/** Load the page with a stored session, and wait out the snapshot debounce. */
+/** Load the page with a stored session this browser created, and wait out the snapshot debounce. */
 async function loadPage(localRecord: string | null, relayConsentRead: boolean) {
   localStorage.setItem(AI_SESSION_ID_KEY, SESSION_ID)
+  localStorage.setItem(AI_SESSION_CREATED_KEY, JSON.stringify({ id: SESSION_ID, ...CREATED }))
   if (localRecord !== null) localStorage.setItem(AI_CONSENT_KEY, localRecord)
   hoisted.getDoc.mockResolvedValue({
     exists: () => true,
     data: () => ({
+      createdAt: CREATED,
       consentRead: relayConsentRead,
       expiresAt: { toDate: () => new Date(Date.now() + 3_600_000) },
     }),
@@ -235,6 +238,22 @@ describe('local on, relay off: the write-back lands before the first snapshot', 
     await act(async () => { land() })
     await settle()
     expect(result.current.sessionState).toMatchObject({ sessionActive: false, consentRead: false })
+    expect(snapshotWrites()).toHaveLength(0)
+  })
+})
+
+describe('Disconnect and sign-out remove the recorded choice for good', () => {
+  it('a Read Mode change still on its way then does not store it again', async () => {
+    const { result } = await loadPage(record(false), false)
+    let land!: () => void
+    answerConsentWrites(() => new Promise((resolve) => { land = () => resolve(undefined) }))
+    let change!: Promise<boolean>
+    await act(async () => { change = result.current.changePermissions(true) })
+    await act(async () => { await result.current.stopSession() })
+    await act(async () => { land(); await change })
+    // A choice on record is what lets the launcher start without asking.
+    expect([localStorage.getItem(AI_SESSION_ID_KEY), localStorage.getItem(AI_CONSENT_KEY)]).toEqual([null, null])
+    await settle()
     expect(snapshotWrites()).toHaveLength(0)
   })
 })

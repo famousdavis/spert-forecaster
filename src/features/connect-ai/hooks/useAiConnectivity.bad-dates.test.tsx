@@ -33,7 +33,7 @@ vi.mock('firebase/firestore', () => ({
   setDoc: hoisted.setDoc,
   updateDoc: hoisted.updateDoc,
   deleteDoc: hoisted.deleteDoc,
-  getDoc: hoisted.getDoc,
+  getDocFromServer: hoisted.getDoc,
   onSnapshot: hoisted.onSnapshot,
   serverTimestamp: () => '__serverTimestamp__',
 }))

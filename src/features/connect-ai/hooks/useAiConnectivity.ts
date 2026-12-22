@@ -18,7 +18,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  doc, deleteDoc, getDoc, onSnapshot, serverTimestamp, setDoc, updateDoc,
+  doc, deleteDoc, onSnapshot, serverTimestamp, setDoc, updateDoc,
 } from 'firebase/firestore'
 import type { DocumentSnapshot, FirestoreError } from 'firebase/firestore'
 import { db, isFirebaseAvailable } from '@/shared/firebase/config'
@@ -31,9 +31,12 @@ import { getViewedProject, resolveViewedProject, useViewedProject } from '@/shar
 import { useForecastResultsStore, selectRecordFor } from '@/shared/state/forecast-results-store'
 import { readForecastInputSnapshot } from '@/shared/state/forecast-snapshot-source'
 import { buildSnapshot } from '../lib/build-snapshot'
-import { endServerSession, runServerTeardown } from '../lib/ai-session-teardown'
 import {
-  AI_CONSENT_KEY, AI_CONSENT_VERSION, AI_SESSION_ID_KEY,
+  checkStoredSession, claimStoredSession, endRefusedSession, hasCreatedAt, recordCreatedSession, type CreatedAt,
+} from '../lib/ai-session-record'
+import { endServerSession, retryPendingAiTeardown, runServerTeardown } from '../lib/ai-session-teardown'
+import {
+  AI_CONSENT_KEY, AI_CONSENT_VERSION, AI_SESSION_CREATED_KEY, AI_SESSION_ID_KEY,
   HEARTBEAT_INTERVAL_MS, SESSION_TTL_MS, SNAPSHOT_DEBOUNCE_MS,
 } from '../constants'
 
@@ -89,6 +92,34 @@ async function restoreConsent(sessionId: string, chosen: boolean): Promise<boole
   return chosen && restored
 }
 
+/** Create a session document, and record it as this browser's own. */
+async function createSession(
+  sessionId: string, openProductId: string, consentRead: boolean,
+): Promise<{ ok: false } | { ok: true; createdAt: CreatedAt | null }> {
+  try {
+    // EXACTLY ten keys. aiLastSeenAt is MCP-server-owned and must be
+    // ABSENT: the create rule's hasOnly() rejects it.
+    await setDoc(doc(db!, SESSIONS_COL, sessionId), {
+      createdAt: serverTimestamp(),
+      lastActiveAt: serverTimestamp(),
+      expiresAt: expiry(),
+      browserConnectedAt: serverTimestamp(),
+      openProductId,
+      // Create-fixed and never updated. The update allowlist excludes
+      // it, so this value is the session's permanent write posture.
+      consentWrite: false,
+      consentRead,
+      lastSeq: 0,
+      appVersion: APP_VERSION,
+      appId: 'forecaster',
+    })
+  } catch (err) {
+    console.error('[AI] Session creation failed:', err)
+    return { ok: false }
+  }
+  return { ok: true, createdAt: await recordCreatedSession(sessionId) }
+}
+
 export function useAiConnectivity(): UseAiConnectivityResult {
   const [sessionState, setSessionState] = useState<AiSessionState>({
     sessionActive: false, aiConnected: false, consentRead: false, sessionId: null,
@@ -100,6 +131,9 @@ export function useAiConnectivity(): UseAiConnectivityResult {
   const snapshotTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const consentReadRef = useRef(false)
   const startInFlightRef = useRef(false)
+  // Rises at every stopSession, so a start that was waiting on the network knows
+  // it was overtaken by a sign-out or Disconnect.
+  const stopsRef = useRef(0)
   // Suppresses a pending debounced snapshot write during teardown, so a timer
   // that fires after the delete cannot re-create what consent just withdrew.
   const tearingDownRef = useRef(false)
@@ -124,12 +158,13 @@ export function useAiConnectivity(): UseAiConnectivityResult {
   // ── Effect B: the snapshot ────────────────────────────────────────────────
   const writeSnapshot = useCallback(() => {
     if (!db || !activeSessionIdRef.current) return
-    // THE ONLY ENFORCEMENT POINT. firestore.rules grants `allow write: if true`
-    // on the snapshot subcollection — it has nothing to key a tighter rule on,
-    // since the browser is unauthenticated and the session id IS the
-    // capability. Without this line, turning Read Mode off deletes the
-    // snapshot and the next digest change re-creates it, serving data the
-    // user has withdrawn consent for.
+    // Read Mode as chosen in THIS browser. The rules also refuse a snapshot
+    // while the session document's consentRead is not true (and hold it to
+    // `current`, its four fields and an expiry at most 8 days ahead), but they
+    // read the document, which can still say on: the choice is recorded here
+    // before the relay is told, and that write can fail. Without this line the
+    // next digest change would then re-create the copy that turning Read Mode
+    // off deleted, serving data the user has withdrawn consent for.
     if (!consentReadRef.current) return
     if (tearingDownRef.current) return
 
@@ -278,16 +313,20 @@ export function useAiConnectivity(): UseAiConnectivityResult {
   }, [])
 
   // ── Session document listener (drives the "AI connected" indicator) ───────
-  const subscribeSession = useCallback((sessionId: string) => {
+  // `createdAt` is the value recorded for this session, or null when the read
+  // after the create failed: such a session has nothing to compare.
+  const subscribeSession = useCallback((sessionId: string, createdAt: CreatedAt | null) => {
     if (!db) return
     sessionUnsubRef.current?.()
     const onNext = (snap: DocumentSnapshot) => {
-      if (!snap.exists()) {
+      const d = snap.data()
+      const replaced = !!d && !!createdAt && !hasCreatedAt(d, createdAt)
+      if (!d || replaced) {
         localTeardown()
         setSessionState({ sessionActive: false, aiConnected: false, consentRead: false, sessionId: null })
+        if (replaced) void endRefusedSession(sessionId)
         return
       }
-      const d = snap.data()!
       const seen = (d.aiLastSeenAt as { toDate?: () => Date } | null)?.toDate?.()
       setSessionState((prev) => ({
         ...prev,
@@ -304,9 +343,9 @@ export function useAiConnectivity(): UseAiConnectivityResult {
   // ── Teardown ──────────────────────────────────────────────────────────────
   // The server side lives in ../lib/ai-session-teardown (bounded + failure-aware,
   // reused by AiTeardownBanner's retry). There the snapshot delete runs FIRST and
-  // is load-bearing: the snapshot subcollection is `allow write: if true`, so the
-  // delete succeeds even after sign-out revokes credentials, and teardownAiSession
-  // is an onCall that never reads request.auth.
+  // is load-bearing: the rules put no condition on that delete, so it succeeds
+  // even after sign-out revokes credentials, and teardownAiSession is an onCall
+  // that never reads request.auth.
   const teardown = useCallback(async (sessionId: string, deleteSession: boolean) => {
     tearingDownRef.current = true
     if (snapshotTimerRef.current) { clearTimeout(snapshotTimerRef.current); snapshotTimerRef.current = null }
@@ -332,22 +371,22 @@ export function useAiConnectivity(): UseAiConnectivityResult {
     const project = getViewedProject()
     if (!project) return false
     startInFlightRef.current = true
+    const stops = stopsRef.current
     try {
       const storedId = localStorage.getItem(AI_SESSION_ID_KEY)
-      let sessionId = storedId ?? crypto.randomUUID()
-      let resuming = false
+      let createdAt: CreatedAt | null = null
 
       if (storedId) {
         try {
-          const snap = await getDoc(doc(db, SESSIONS_COL, storedId))
-          const storedExp = snap.exists() ? snap.data().expiresAt?.toDate?.() : undefined
-          resuming = snap.exists() && (!storedExp || storedExp >= new Date())
+          createdAt = await claimStoredSession(storedId)
         } catch (err) {
           console.error('[AI] Session check failed:', err)
           return false
         }
-        if (!resuming) sessionId = crypto.randomUUID()
+        if (stopsRef.current !== stops) return false
       }
+      const resuming = createdAt !== null
+      const sessionId = storedId && resuming ? storedId : crypto.randomUUID()
 
       localStorage.setItem(AI_SESSION_ID_KEY, sessionId)
       localStorage.setItem(AI_CONSENT_KEY, JSON.stringify({
@@ -371,31 +410,22 @@ export function useAiConnectivity(): UseAiConnectivityResult {
           return false
         }
       } else {
-        try {
-          // EXACTLY ten keys. aiLastSeenAt is MCP-server-owned and must be
-          // ABSENT: the create rule's hasOnly() rejects it.
-          await setDoc(doc(db, SESSIONS_COL, sessionId), {
-            createdAt: serverTimestamp(),
-            lastActiveAt: serverTimestamp(),
-            expiresAt: expiry(),
-            browserConnectedAt: serverTimestamp(),
-            openProductId: project.id,
-            // Create-fixed and never updated. The update allowlist excludes
-            // it, so this value is the session's permanent write posture.
-            consentWrite: false,
-            consentRead,
-            lastSeq: 0,
-            appVersion: APP_VERSION,
-            appId: 'forecaster',
-          })
-        } catch (err) {
-          console.error('[AI] Session creation failed:', err)
+        const created = await createSession(sessionId, project.id, consentRead)
+        if (!created.ok) {
           activeSessionIdRef.current = null
           return false
         }
+        createdAt = created.createdAt
       }
 
-      subscribeSession(sessionId)
+      if (stopsRef.current !== stops) {
+        // Signed out or disconnected meanwhile. That teardown may have run before
+        // the create landed, so end this session rather than carry on with it.
+        await endServerSession(sessionId)
+        return false
+      }
+
+      subscribeSession(sessionId, createdAt)
       startHeartbeat(sessionId)
       setSessionState({ sessionActive: true, aiConnected: false, consentRead, sessionId })
       if (consentRead) scheduleSnapshot(true)
@@ -406,9 +436,11 @@ export function useAiConnectivity(): UseAiConnectivityResult {
   }, [subscribeSession, startHeartbeat, scheduleSnapshot])
 
   const stopSession = useCallback(async () => {
+    stopsRef.current += 1
     const sessionId = activeSessionIdRef.current ?? localStorage.getItem(AI_SESSION_ID_KEY)
     if (sessionId) await teardown(sessionId, true)
     localStorage.removeItem(AI_SESSION_ID_KEY)
+    localStorage.removeItem(AI_SESSION_CREATED_KEY)
     localStorage.removeItem(AI_CONSENT_KEY)
     setSessionState({ sessionActive: false, aiConnected: false, consentRead: false, sessionId: null })
   }, [teardown])
@@ -418,9 +450,13 @@ export function useAiConnectivity(): UseAiConnectivityResult {
     if (!db || !sessionId) return false
     const recordChoice = () => {
       consentReadRef.current = consentRead
-      localStorage.setItem(AI_CONSENT_KEY, JSON.stringify({
-        version: AI_CONSENT_VERSION, date: new Date().toISOString(), read: consentRead,
-      }))
+      // No stored session: Disconnect or sign-out (here or in another tab) has
+      // removed both keys meanwhile, and the choice must not come back alone.
+      if (localStorage.getItem(AI_SESSION_ID_KEY) !== null) {
+        localStorage.setItem(AI_CONSENT_KEY, JSON.stringify({
+          version: AI_CONSENT_VERSION, date: new Date().toISOString(), read: consentRead,
+        }))
+      }
       setSessionState((s) => ({ ...s, consentRead }))
     }
     // Off is recorded here BEFORE the relay is told: resume follows this record,
@@ -459,6 +495,8 @@ export function useAiConnectivity(): UseAiConnectivityResult {
         // localStorage when none is active in memory, so a sign-out that races
         // resume-on-mount still ends the session (closes the early-return gap).
         void stopSession()
+        // And every session an earlier teardown could not end.
+        void retryPendingAiTeardown()
         return
       }
       // A storage-mode switch preserves the pairing; only the snapshot goes. This
@@ -478,19 +516,20 @@ export function useAiConnectivity(): UseAiConnectivityResult {
     let cancelled = false
     void (async () => {
       try {
-        const snap = await getDoc(doc(db!, SESSIONS_COL, storedId))
-        if (cancelled || !snap.exists()) return
-        const d = snap.data()
-        const exp = d.expiresAt?.toDate?.()
-        if (exp && exp < new Date()) return
+        const stored = await checkStoredSession(storedId)
+        if (cancelled || stored.status === 'gone') return
+        if (stored.status === 'refused') {
+          await endRefusedSession(storedId)
+          return
+        }
         // From this browser's record, never from the document: the record is
         // what the user chose. Read after the await, so a sign-out or a new
         // choice made meanwhile counts.
         const chosen = readStoredConsent()
-        const agrees = d.consentRead === chosen
+        const agrees = stored.data.consentRead === chosen
         activeSessionIdRef.current = storedId
         consentReadRef.current = chosen && agrees
-        subscribeSession(storedId)
+        subscribeSession(storedId, stored.createdAt)
         startHeartbeat(storedId)
         setSessionState({
           sessionActive: true, aiConnected: false,
