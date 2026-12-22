@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.56.1 - 2026-12-21
+
+### Fixed
+- **Read Mode stays the way you set it.** When you reopen SPERT® Forecaster with an AI assistant connected, Read Mode now always follows the choice saved in this browser, so a copy of your project is uploaded only if you turned Read Mode on.
+
 ## v0.56.0 - 2026-12-10
 
 Signing in now means your account. When you're signed out, SPERT® Forecaster shows the projects saved in this browser; when you're signed in, it shows the projects in your account. There is no storage setting any more.

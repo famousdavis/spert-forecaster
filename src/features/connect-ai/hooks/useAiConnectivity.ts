@@ -55,6 +55,21 @@ export interface UseAiConnectivityResult {
 
 const expiry = () => new Date(Date.now() + SESSION_TTL_MS)
 
+/**
+ * The Read Mode choice recorded in this browser. Anything but a readable record
+ * at the current consent version that says yes is a no.
+ */
+function readStoredConsent(): boolean {
+  try {
+    const stored = JSON.parse(localStorage.getItem(AI_CONSENT_KEY) ?? 'null') as
+      | { version?: unknown; read?: unknown }
+      | null
+    return stored?.version === AI_CONSENT_VERSION && stored.read === true
+  } catch {
+    return false
+  }
+}
+
 export function useAiConnectivity(): UseAiConnectivityResult {
   const [sessionState, setSessionState] = useState<AiSessionState>({
     sessionActive: false, aiConnected: false, consentRead: false, sessionId: null,
@@ -440,13 +455,20 @@ export function useAiConnectivity(): UseAiConnectivityResult {
         const d = snap.data()
         const exp = d.expiresAt?.toDate?.()
         if (exp && exp < new Date()) return
+        // From this browser's record, never from the document: the record is
+        // what the user chose. Read after the await, so a sign-out or a new
+        // choice made meanwhile counts.
+        const consentRead = readStoredConsent()
         activeSessionIdRef.current = storedId
-        consentReadRef.current = !!d.consentRead
+        consentReadRef.current = consentRead
+        if (d.consentRead !== consentRead) {
+          updateDoc(doc(db!, SESSIONS_COL, storedId), { consentRead })
+            .catch((err) => console.error('[AI] Failed to restore Read Mode:', err))
+        }
         subscribeSession(storedId)
         startHeartbeat(storedId)
         setSessionState({
-          sessionActive: true, aiConnected: false,
-          consentRead: !!d.consentRead, sessionId: storedId,
+          sessionActive: true, aiConnected: false, consentRead, sessionId: storedId,
         })
       } catch {
         // A failed resume simply leaves the panel disconnected.
