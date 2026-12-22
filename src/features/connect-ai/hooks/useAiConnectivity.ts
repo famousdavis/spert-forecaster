@@ -55,6 +55,40 @@ export interface UseAiConnectivityResult {
 
 const expiry = () => new Date(Date.now() + SESSION_TTL_MS)
 
+/**
+ * The Read Mode choice recorded in this browser. Anything but a readable record
+ * at the current consent version that says yes is a no.
+ */
+function readStoredConsent(): boolean {
+  try {
+    const stored = JSON.parse(localStorage.getItem(AI_CONSENT_KEY) ?? 'null') as
+      | { version?: unknown; read?: unknown }
+      | null
+    return stored?.version === AI_CONSENT_VERSION && stored.read === true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Write the recorded choice back to a session document that disagrees with it.
+ * Off also deletes the copy left there; a failed delete is not retried until a
+ * load finds the document on again, and the copy expires by itself.
+ *
+ * @returns True when Read Mode is chosen and the document now says so.
+ */
+async function restoreConsent(sessionId: string, chosen: boolean): Promise<boolean> {
+  let restored = true
+  try {
+    await updateDoc(doc(db!, SESSIONS_COL, sessionId), { consentRead: chosen })
+  } catch (err) {
+    console.error('[AI] Failed to restore Read Mode:', err)
+    restored = false
+  }
+  if (!chosen) await runServerTeardown(sessionId, false)
+  return chosen && restored
+}
+
 export function useAiConnectivity(): UseAiConnectivityResult {
   const [sessionState, setSessionState] = useState<AiSessionState>({
     sessionActive: false, aiConnected: false, consentRead: false, sessionId: null,
@@ -382,20 +416,29 @@ export function useAiConnectivity(): UseAiConnectivityResult {
   const changePermissions = useCallback(async (consentRead: boolean): Promise<boolean> => {
     const sessionId = activeSessionIdRef.current
     if (!db || !sessionId) return false
+    const recordChoice = () => {
+      consentReadRef.current = consentRead
+      localStorage.setItem(AI_CONSENT_KEY, JSON.stringify({
+        version: AI_CONSENT_VERSION, date: new Date().toISOString(), read: consentRead,
+      }))
+      setSessionState((s) => ({ ...s, consentRead }))
+    }
+    // Off is recorded here BEFORE the relay is told: resume follows this record,
+    // so a page closed between the two must not bring Read Mode back. On is
+    // recorded only once the relay has it.
+    if (!consentRead) recordChoice()
+    let updated = true
     try {
       await updateDoc(doc(db, SESSIONS_COL, sessionId), {
         consentRead, lastActiveAt: serverTimestamp(),
       })
     } catch (err) {
       console.error('[AI] Failed to update Read Mode:', err)
-      return false
+      if (consentRead) return false
+      updated = false // still delete the copy below: the choice is off
     }
-    consentReadRef.current = consentRead
-    localStorage.setItem(AI_CONSENT_KEY, JSON.stringify({
-      version: AI_CONSENT_VERSION, date: new Date().toISOString(), read: consentRead,
-    }))
-    setSessionState((s) => ({ ...s, consentRead }))
     if (consentRead) {
+      recordChoice()
       scheduleSnapshot(true)
     } else {
       // Read Mode off deletes the snapshot but PRESERVES the session, the
@@ -404,7 +447,7 @@ export function useAiConnectivity(): UseAiConnectivityResult {
       // exists to prevent.
       await teardown(sessionId, false)
     }
-    return true
+    return updated
   }, [scheduleSnapshot, teardown])
 
   // ── Sign-out and cloud→local: delete the snapshot ─────────────────────────
@@ -440,14 +483,26 @@ export function useAiConnectivity(): UseAiConnectivityResult {
         const d = snap.data()
         const exp = d.expiresAt?.toDate?.()
         if (exp && exp < new Date()) return
+        // From this browser's record, never from the document: the record is
+        // what the user chose. Read after the await, so a sign-out or a new
+        // choice made meanwhile counts.
+        const chosen = readStoredConsent()
+        const agrees = d.consentRead === chosen
         activeSessionIdRef.current = storedId
-        consentReadRef.current = !!d.consentRead
+        consentReadRef.current = chosen && agrees
         subscribeSession(storedId)
         startHeartbeat(storedId)
         setSessionState({
           sessionActive: true, aiConnected: false,
-          consentRead: !!d.consentRead, sessionId: storedId,
+          consentRead: chosen && agrees, sessionId: storedId,
         })
+        if (agrees || !(await restoreConsent(storedId, chosen))) return
+        // Chosen on, and the relay has it now. Only here does Read Mode come on,
+        // so the first snapshot is never sent ahead of that write. Checked again
+        // because the session may have ended, or the choice changed, meanwhile.
+        if (cancelled || activeSessionIdRef.current !== storedId || !readStoredConsent()) return
+        consentReadRef.current = true
+        setSessionState((prev) => ({ ...prev, consentRead: true }))
       } catch {
         // A failed resume simply leaves the panel disconnected.
       }
