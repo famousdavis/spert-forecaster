@@ -450,9 +450,13 @@ export function useAiConnectivity(): UseAiConnectivityResult {
     if (!db || !sessionId) return false
     const recordChoice = () => {
       consentReadRef.current = consentRead
-      localStorage.setItem(AI_CONSENT_KEY, JSON.stringify({
-        version: AI_CONSENT_VERSION, date: new Date().toISOString(), read: consentRead,
-      }))
+      // No stored session: Disconnect or sign-out (here or in another tab) has
+      // removed both keys meanwhile, and the choice must not come back alone.
+      if (localStorage.getItem(AI_SESSION_ID_KEY) !== null) {
+        localStorage.setItem(AI_CONSENT_KEY, JSON.stringify({
+          version: AI_CONSENT_VERSION, date: new Date().toISOString(), read: consentRead,
+        }))
+      }
       setSessionState((s) => ({ ...s, consentRead }))
     }
     // Off is recorded here BEFORE the relay is told: resume follows this record,

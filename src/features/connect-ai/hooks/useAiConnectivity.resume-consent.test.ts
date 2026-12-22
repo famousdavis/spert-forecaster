@@ -242,6 +242,22 @@ describe('local on, relay off: the write-back lands before the first snapshot', 
   })
 })
 
+describe('Disconnect and sign-out remove the recorded choice for good', () => {
+  it('a Read Mode change still on its way then does not store it again', async () => {
+    const { result } = await loadPage(record(false), false)
+    let land!: () => void
+    answerConsentWrites(() => new Promise((resolve) => { land = () => resolve(undefined) }))
+    let change!: Promise<boolean>
+    await act(async () => { change = result.current.changePermissions(true) })
+    await act(async () => { await result.current.stopSession() })
+    await act(async () => { land(); await change })
+    // A choice on record is what lets the launcher start without asking.
+    expect([localStorage.getItem(AI_SESSION_ID_KEY), localStorage.getItem(AI_CONSENT_KEY)]).toEqual([null, null])
+    await settle()
+    expect(snapshotWrites()).toHaveLength(0)
+  })
+})
+
 describe('turning Read Mode off is recorded in this browser first', () => {
   it('a page closed before the relay answers loads with Read Mode off', async () => {
     const first = await loadPage(record(true), true)
