@@ -3,7 +3,7 @@
 ## v0.56.1 - 2026-12-21
 
 ### Fixed
-- **Read Mode stays the way you set it.** When you reopen SPERT® Forecaster with an AI assistant connected, Read Mode now always follows the choice saved in this browser, so a copy of your project is uploaded only if you turned Read Mode on.
+- **Read Mode stays the way you set it.** When you reopen SPERT® Forecaster with an AI assistant connected, Read Mode now always follows the choice saved in this browser, so a copy of your project is uploaded only if you turned Read Mode on. If Read Mode is off, any copy left from before is deleted.
 
 ## v0.56.0 - 2026-12-10
 

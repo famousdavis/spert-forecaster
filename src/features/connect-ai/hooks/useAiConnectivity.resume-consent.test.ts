@@ -24,6 +24,7 @@ const hoisted = vi.hoisted(() => ({
     })
   ),
   onSnapshot: vi.fn((..._args: unknown[]) => () => undefined),
+  endOnServer: vi.fn(async (..._args: unknown[]) => ({ data: {} })),
 }))
 
 vi.mock('firebase/firestore', () => ({
@@ -36,7 +37,7 @@ vi.mock('firebase/firestore', () => ({
   onSnapshot: hoisted.onSnapshot,
   serverTimestamp: () => '__serverTimestamp__',
 }))
-vi.mock('firebase/functions', () => ({ httpsCallable: () => async () => ({ data: {} }) }))
+vi.mock('firebase/functions', () => ({ httpsCallable: () => hoisted.endOnServer }))
 vi.mock('@/shared/firebase/config', () => ({
   db: { __fake: true }, functionsInstance: { __fake: true }, isFirebaseAvailable: true, auth: null,
 }))
@@ -61,6 +62,19 @@ const consentWrites = () =>
     .filter((c) => pathOf(c) === `anonymous_sessions/${SESSION_ID}` && 'consentRead' in (c[1] as object))
     .map((c) => (c[1] as { consentRead: unknown }).consentRead)
 
+const snapshotDeletes = () =>
+  hoisted.deleteDoc.mock.calls.filter((c) => pathOf(c) === `anonymous_sessions/${SESSION_ID}/snapshot/current`)
+const storedRead = () => (JSON.parse(localStorage.getItem(AI_CONSENT_KEY)!) as { read: boolean }).read
+/** Let everything pending settle, the snapshot debounce included. */
+const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(SNAPSHOT_DEBOUNCE_MS + 100) })
+/** Answer the consentRead writes with `answer`; every other update succeeds. */
+const answerConsentWrites = (answer: () => Promise<undefined>) =>
+  hoisted.updateDoc.mockImplementation(async (...args: unknown[]) =>
+    'consentRead' in (args[1] as object) ? answer() : undefined)
+const refuse = async (): Promise<undefined> => {
+  throw Object.assign(new Error('refused'), { code: 'unavailable' })
+}
+
 const record = (read: boolean, version: number = AI_CONSENT_VERSION) =>
   JSON.stringify({ version, date: T, read })
 
@@ -79,7 +93,7 @@ async function loadPage(localRecord: string | null, relayConsentRead: boolean) {
   // Two steps: React applies the resumed state only when the first act ends, and
   // the debounce starts then. In one step the control below sees no upload.
   await act(async () => { await vi.advanceTimersByTimeAsync(0) })
-  await act(async () => { await vi.advanceTimersByTimeAsync(SNAPSHOT_DEBOUNCE_MS + 100) })
+  await settle()
   expect(view.result.current.sessionState.sessionActive).toBe(true)
   return view
 }
@@ -87,6 +101,9 @@ async function loadPage(localRecord: string | null, relayConsentRead: boolean) {
 beforeEach(() => {
   vi.useFakeTimers()
   vi.clearAllMocks()
+  hoisted.updateDoc.mockImplementation(async () => undefined)
+  hoisted.deleteDoc.mockImplementation(async () => undefined)
+  vi.spyOn(console, 'error').mockImplementation(() => {})
   localStorage.clear()
   useProjectStore.setState({
     projects: [{
@@ -103,6 +120,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.restoreAllMocks()
   localStorage.clear()
 })
 
@@ -141,18 +159,121 @@ describe('Read Mode on page load is the choice stored in this browser', () => {
   })
 
   it('a refused write-back leaves Read Mode on the local choice', async () => {
-    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
-    hoisted.updateDoc.mockImplementation(async (...args: unknown[]) => {
-      if ('consentRead' in (args[1] as object)) throw Object.assign(new Error('refused'), { code: 'unavailable' })
-      return undefined
-    })
+    answerConsentWrites(refuse)
     const { result } = await loadPage(record(false), true)
     expect(consentWrites()).toEqual([false])
     expect(result.current.sessionState.consentRead).toBe(false)
     expect(snapshotWrites()).toHaveLength(0)
     // Logged, so caught: vi.fn hides an unhandled rejection from the runner.
-    expect(quiet).toHaveBeenCalledWith('[AI] Failed to restore Read Mode:', expect.any(Error))
-    quiet.mockRestore()
+    expect(console.error).toHaveBeenCalledWith('[AI] Failed to restore Read Mode:', expect.any(Error))
+  })
+})
+
+describe('a copy left on the relay while the local choice is off', () => {
+  it('is deleted, and the pairing survives', async () => {
+    const { result } = await loadPage(record(false), true)
+    expect(snapshotDeletes()).toHaveLength(1)
+    expect(result.current.sessionState).toMatchObject({
+      sessionActive: true, consentRead: false, sessionId: SESSION_ID,
+    })
+    expect(localStorage.getItem(AI_SESSION_ID_KEY)).toBe(SESSION_ID)
+    expect(hoisted.endOnServer).not.toHaveBeenCalled()
+  })
+
+  it('a failed delete does not stop the resume or turn Read Mode on', async () => {
+    hoisted.deleteDoc.mockImplementation(refuse)
+    const { result } = await loadPage(record(false), true)
+    expect(snapshotDeletes()).toHaveLength(1)
+    expect(result.current.sessionState).toMatchObject({ sessionActive: true, consentRead: false })
+    expect(consentWrites()).toEqual([false])
+    expect(snapshotWrites()).toHaveLength(0)
+  })
+
+  it('nothing is deleted while the local choice is on', async () => {
+    await loadPage(record(true), true)
+    await loadPage(record(true), false)
+    expect(snapshotDeletes()).toHaveLength(0)
+  })
+})
+
+describe('local on, relay off: the write-back lands before the first snapshot', () => {
+  it('sends no snapshot until the session document write has resolved', async () => {
+    let land!: () => void
+    answerConsentWrites(() => new Promise((resolve) => { land = () => resolve(undefined) }))
+    const { result } = await loadPage(record(true), false)
+    await settle()
+    expect(consentWrites()).toEqual([true])
+    expect(snapshotWrites()).toHaveLength(0)
+
+    await act(async () => { land() })
+    await settle()
+    expect(snapshotWrites().length).toBeGreaterThan(0)
+    expect(result.current.sessionState.consentRead).toBe(true)
+  })
+
+  it('refused: sends no snapshot on this load, shows off, and keeps the choice for the next', async () => {
+    answerConsentWrites(refuse)
+    const { result } = await loadPage(record(true), false)
+    act(() => {
+      useProjectStore.setState({
+        forecastInputs: { [PROJECT_ID]: { remainingBacklog: '250', velocityMean: '20', velocityStdDev: '4' } },
+      })
+    })
+    await settle()
+    expect(consentWrites()).toEqual([true])
+    expect(snapshotWrites()).toHaveLength(0)
+    expect(result.current.sessionState).toMatchObject({ sessionActive: true, consentRead: false })
+    expect(storedRead()).toBe(true)
+  })
+
+  it('a session ended while the write is on its way does not come back', async () => {
+    let land!: () => void
+    answerConsentWrites(() => new Promise((resolve) => { land = () => resolve(undefined) }))
+    const { result } = await loadPage(record(true), false)
+    await act(async () => { await result.current.stopSession() })
+    expect(hoisted.endOnServer).toHaveBeenCalled() // the control for the row that says it was not
+    await act(async () => { land() })
+    await settle()
+    expect(result.current.sessionState).toMatchObject({ sessionActive: false, consentRead: false })
+    expect(snapshotWrites()).toHaveLength(0)
+  })
+})
+
+describe('turning Read Mode off is recorded in this browser first', () => {
+  it('a page closed before the relay answers loads with Read Mode off', async () => {
+    const first = await loadPage(record(true), true)
+    answerConsentWrites(() => new Promise(() => {}))
+    await act(async () => { void first.result.current.changePermissions(false) })
+    expect(consentWrites()).toEqual([false]) // sent, and never answered
+    first.unmount()
+
+    vi.clearAllMocks()
     hoisted.updateDoc.mockImplementation(async () => undefined)
+    // What the relay still says; the local record is whatever the page left behind.
+    const { result } = await loadPage(localStorage.getItem(AI_CONSENT_KEY), true)
+    expect(result.current.sessionState.consentRead).toBe(false)
+    expect(snapshotWrites()).toHaveLength(0)
+  })
+
+  it('a refused relay write leaves the record and the panel off, and still deletes the copy', async () => {
+    const { result } = await loadPage(record(true), true)
+    const before = snapshotWrites().length
+    answerConsentWrites(refuse)
+    let ok!: boolean
+    await act(async () => { ok = await result.current.changePermissions(false) })
+    await settle()
+    expect(ok).toBe(false)
+    expect(storedRead()).toBe(false)
+    expect(result.current.sessionState).toMatchObject({ sessionActive: true, consentRead: false })
+    expect(snapshotDeletes()).toHaveLength(1)
+    expect(snapshotWrites()).toHaveLength(before)
+  })
+
+  it('turning it on is still recorded only once the relay has it', async () => {
+    const { result } = await loadPage(record(false), false)
+    answerConsentWrites(refuse)
+    await act(async () => { await result.current.changePermissions(true) })
+    expect(storedRead()).toBe(false)
+    expect(result.current.sessionState.consentRead).toBe(false)
   })
 })
