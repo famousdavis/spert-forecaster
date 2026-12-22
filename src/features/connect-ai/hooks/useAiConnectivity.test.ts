@@ -11,13 +11,14 @@
 //      server owns it — and the create is rejected with an opaque permission
 //      error at pairing time, in production only.
 //
-//   2. EFFECT B'S CONSENT GATE (RK20, High). firestore.rules grants
-//      `allow write: if true` on the snapshot subcollection, because the
-//      browser is unauthenticated and the session id IS the capability, so
-//      there is nothing to key a tighter rule on. The browser is therefore
-//      the ONLY enforcement point: without the gate, turning Read Mode off
-//      deletes the snapshot and the next digest change silently re-creates
-//      it, serving data whose consent was withdrawn.
+//   2. EFFECT B'S CONSENT GATE (RK20, High). The rules accept a snapshot only
+//      at `current`, only while the session document's consentRead is true,
+//      and only with its four fields and an expiry at most 8 days ahead. That
+//      reads the DOCUMENT, which can still say on after the choice here is
+//      off: the choice is recorded first, and telling the relay can fail. So
+//      the browser's own gate is still needed: without it, turning Read Mode
+//      off deletes the snapshot and the next digest change can re-create it,
+//      serving data whose consent was withdrawn.
 
 import { vi } from 'vitest'
 
@@ -53,7 +54,7 @@ vi.mock('firebase/firestore', () => ({
   setDoc: hoisted.setDoc,
   updateDoc: hoisted.updateDoc,
   deleteDoc: hoisted.deleteDoc,
-  getDoc: hoisted.getDoc,
+  getDocFromServer: hoisted.getDoc,
   onSnapshot: hoisted.onSnapshot,
   serverTimestamp: () => '__serverTimestamp__',
 }))
@@ -75,7 +76,7 @@ import { useProjectStore } from '@/shared/state/project-store'
 import { useForecastResultsStore } from '@/shared/state/forecast-results-store'
 import { useAiConnectivity } from './useAiConnectivity'
 import { syncBus } from '@/shared/firebase/sync-bus'
-import { AI_SESSION_ID_KEY, AI_CONSENT_KEY } from '../constants'
+import { AI_SESSION_CREATED_KEY, AI_SESSION_ID_KEY, AI_CONSENT_KEY } from '../constants'
 
 const PROJECT_ID = 'p1'
 
@@ -178,7 +179,7 @@ describe('the session document (§6.2)', () => {
   })
 })
 
-describe('Effect B — the browser is the only consent enforcement point', () => {
+describe('Effect B — the browser enforces its own Read Mode choice', () => {
   it('writes a snapshot when Read Mode is granted', async () => {
     const { result } = renderHook(() => useAiConnectivity())
     await act(async () => { await result.current.startSession(true) })
@@ -277,9 +278,9 @@ describe('teardown', () => {
 
     await act(async () => { await result.current.stopSession() })
 
-    // deleteDoc runs FIRST and is load-bearing: the snapshot subcollection is
-    // `allow write: if true`, so the delete succeeds even after sign-out
-    // revokes credentials.
+    // deleteDoc runs FIRST and is load-bearing: the rules put no condition on
+    // deleting a snapshot, so it succeeds even after sign-out revokes
+    // credentials.
     expect(hoisted.deleteDoc).toHaveBeenCalled()
     expect(localStorage.getItem(AI_SESSION_ID_KEY)).toBeNull()
     expect(localStorage.getItem(AI_CONSENT_KEY)).toBeNull()
@@ -336,8 +337,14 @@ function resumeWrites() {
   })
 }
 
-const EXPIRED = { exists: () => true, data: () => ({ expiresAt: { toDate: () => new Date(Date.now() - 3_600_000) } }) }
-const LIVE = { exists: () => true, data: () => ({ expiresAt: { toDate: () => new Date(Date.now() + 3_600_000) } }) }
+const CREATED = { seconds: 1_700_000_000, nanoseconds: 123_000 }
+/** Store a session this browser created. */
+function storeOwnSession(id: string) {
+  localStorage.setItem(AI_SESSION_ID_KEY, id)
+  localStorage.setItem(AI_SESSION_CREATED_KEY, JSON.stringify({ id, ...CREATED }))
+}
+const EXPIRED = { exists: () => true, data: () => ({ createdAt: CREATED, expiresAt: { toDate: () => new Date(Date.now() - 3_600_000) } }) }
+const LIVE = { exists: () => true, data: () => ({ createdAt: CREATED, expiresAt: { toDate: () => new Date(Date.now() + 3_600_000) } }) }
 
 describe('startSession — the session lifecycle', () => {
   it('A2: a second concurrent start is refused while the first is in flight', async () => {
@@ -360,7 +367,7 @@ describe('startSession — the session lifecycle', () => {
   })
 
   it('A3: an EXPIRED stored session is not resumed — a fresh one is created', async () => {
-    localStorage.setItem(AI_SESSION_ID_KEY, 'stale-session-id')
+    storeOwnSession('stale-session-id')
     hoisted.getDoc.mockResolvedValue(EXPIRED)
 
     const { result } = renderHook(() => useAiConnectivity())
@@ -371,7 +378,7 @@ describe('startSession — the session lifecycle', () => {
   })
 
   it('A4: the replacement for an expired session gets a NEW id, not the dead one', async () => {
-    localStorage.setItem(AI_SESSION_ID_KEY, 'stale-session-id')
+    storeOwnSession('stale-session-id')
     hoisted.getDoc.mockResolvedValue(EXPIRED)
 
     const { result } = renderHook(() => useAiConnectivity())
@@ -385,7 +392,7 @@ describe('startSession — the session lifecycle', () => {
   })
 
   it('a LIVE stored session IS resumed — the other side of A3, or A3 proves nothing', async () => {
-    localStorage.setItem(AI_SESSION_ID_KEY, 'live-session-id')
+    storeOwnSession('live-session-id')
     hoisted.getDoc.mockResolvedValue(LIVE)
 
     const { result } = renderHook(() => useAiConnectivity())

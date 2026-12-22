@@ -32,24 +32,52 @@ function notifyTeardownChanged(): void {
   }
 }
 
-/** The session id parked for a later teardown retry, or null. */
-export function getPendingAiTeardownSessionId(): string | null {
+/** Every session id parked for a later teardown retry, oldest first. */
+function pendingSessionIds(): string[] {
   try {
-    return localStorage.getItem(AI_TEARDOWN_PENDING_KEY)
+    return (localStorage.getItem(AI_TEARDOWN_PENDING_KEY) ?? '').split(',').filter(Boolean)
   } catch {
-    return null
+    return []
   }
 }
 
-function setPendingAiTeardown(sessionId: string): void {
-  try {
-    localStorage.setItem(AI_TEARDOWN_PENDING_KEY, sessionId)
-  } catch {
-    // no localStorage
+/** The oldest session id parked for a later teardown retry, or null. */
+export function getPendingAiTeardownSessionId(): string | null {
+  return pendingSessionIds()[0] ?? null
+}
+
+/** Whether this session is parked for a later teardown retry. */
+export function isAiTeardownPending(sessionId: string): boolean {
+  return pendingSessionIds().includes(sessionId)
+}
+
+/** Park a session beside any already parked: each one still has to be ended. */
+function addPendingAiTeardown(sessionId: string): void {
+  if (!isAiTeardownPending(sessionId)) {
+    try {
+      localStorage.setItem(AI_TEARDOWN_PENDING_KEY, [...pendingSessionIds(), sessionId].join(','))
+    } catch {
+      // no localStorage
+    }
   }
   notifyTeardownChanged()
 }
 
+/** Unpark one session, leaving the others. */
+function removePendingAiTeardown(sessionId: string): void {
+  const rest = pendingSessionIds().filter((id) => id !== sessionId)
+  if (rest.length === 0) {
+    clearPendingAiTeardown()
+    return
+  }
+  try {
+    localStorage.setItem(AI_TEARDOWN_PENDING_KEY, rest.join(','))
+  } catch {
+    // no localStorage
+  }
+}
+
+/** Forget every parked session (the banner's Dismiss). */
 export function clearPendingAiTeardown(): void {
   let had = false
   try {
@@ -81,8 +109,9 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
  * The bounded server-side teardown. Deletes the Read-mode snapshot and, when
  * `deleteSession`, calls the `teardownAiSession` Cloud Function (which deletes
  * the ops, snapshot and session doc). The deleteDoc runs FIRST and is
- * load-bearing: the snapshot subcollection is `allow write: if true`, so the
- * delete succeeds even after sign-out revokes credentials. The WHOLE thing is
+ * load-bearing: the rules put no condition on deleting a snapshot (only on
+ * creating or updating one), so it succeeds even after sign-out revokes
+ * credentials, and again after the session itself is gone. The WHOLE thing is
  * bounded by one timeout — a Firestore write does not resolve while the backend
  * is unreachable, and navigator.onLine can be true when it still is (captive
  * portal, dropped VPN, proxy), so an unbounded delete would hang sign-out.
@@ -126,35 +155,37 @@ export async function runServerTeardown(sessionId: string, deleteSession: boolea
 }
 
 /**
- * End the server session for a sign-out and manage the retry marker: clear it on
- * success (only for the session actually ended, so a later teardown of another
- * session cannot drop a parked retry), park it on failure so AiTeardownBanner
- * can warn the user and the teardown can be retried.
+ * End a session on the server (sign-out, Disconnect, or a stored session this
+ * browser will not resume) and manage the retry marker: clear it on success (only
+ * for the session actually ended, so a later teardown of another session cannot
+ * drop a parked retry), park it on failure so AiTeardownBanner can warn the user
+ * and the teardown can be retried.
  *
- * @param sessionId The session being signed out of.
+ * @param sessionId The session to end.
  * @returns True when the server session was confirmed ended.
  */
 export async function endServerSession(sessionId: string): Promise<boolean> {
   const ok = await runServerTeardown(sessionId, true)
-  if (ok) {
-    if (getPendingAiTeardownSessionId() === sessionId) clearPendingAiTeardown()
-  } else {
-    setPendingAiTeardown(sessionId)
-  }
+  if (!ok) addPendingAiTeardown(sessionId)
+  else if (isAiTeardownPending(sessionId)) removePendingAiTeardown(sessionId)
   return ok
 }
 
 /**
- * Retry a parked teardown (next load, or when the browser is back online).
+ * Retry every parked teardown (next load, when the browser is back online, and at
+ * a sign-in or sign-out).
  *
  * @returns True when there is nothing left pending.
  */
 export async function retryPendingAiTeardown(): Promise<boolean> {
-  const sessionId = getPendingAiTeardownSessionId()
-  if (!sessionId) return true
+  const ids = pendingSessionIds()
+  if (ids.length === 0) return true
   if (!db || !functionsInstance) return false
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return false
-  const ok = await runServerTeardown(sessionId, true)
-  if (ok) clearPendingAiTeardown()
-  return ok
+  const ended = await Promise.all(ids.map(async (id) => {
+    const ok = await runServerTeardown(id, true)
+    if (ok) removePendingAiTeardown(id)
+    return ok
+  }))
+  return ended.every(Boolean)
 }

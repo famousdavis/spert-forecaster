@@ -37,7 +37,7 @@ import { ConnectAiLauncher } from './ConnectAiLauncher'
 import { AiConnectivityProvider } from '../AiConnectivityProvider'
 import { useProjectStore } from '@/shared/state/project-store'
 import { useSettingsStore } from '@/shared/state/settings-store'
-import { AI_CONSENT_KEY } from '../constants'
+import { AI_CONSENT_KEY, AI_CONSENT_VERSION } from '../constants'
 
 const T = '2026-01-01T00:00:00.000Z'
 
@@ -171,5 +171,14 @@ describe('the consent modal (no session, no consent on record)', () => {
       fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
     })
     expect([panel(), focused()]).toEqual([null, launcher()])
+  })
+})
+
+describe('consent on record, and no stored session (it could not be resumed)', () => {
+  it('starts with the recorded Read Mode choice and does not ask for consent again', async () => {
+    localStorage.setItem(AI_CONSENT_KEY, JSON.stringify({ version: AI_CONSENT_VERSION, date: T, read: true }))
+    await mount()
+    await act(async () => { fireEvent.click(launcher()) })
+    expect([consent(), H.startSession.mock.calls]).toEqual([null, [[true]]])
   })
 })

@@ -27,7 +27,7 @@ import { isFirebaseAvailable } from '@/shared/firebase/config'
 import { useIsClient } from '@/shared/hooks'
 import { useUnarchivedProjects } from '@/shared/state/viewed-project'
 import { useAiConnectivityContext } from '../AiConnectivityProvider'
-import { AI_CONSENT_KEY, AI_CONSENT_VERSION, AI_SESSION_ID_KEY } from '../constants'
+import { AI_CONSENT_KEY, AI_CONSENT_VERSION } from '../constants'
 import { ConnectAiConsentModal } from './ConnectAiConsentModal'
 import { ConnectAiPanel } from './ConnectAiPanel'
 
@@ -55,9 +55,11 @@ export function ConnectAiLauncher() {
    * The siblings' click handler, ported.
    *
    * Three branches: an active session opens the panel; a browser that has
-   * already consented at the current version resumes SILENTLY and goes
+   * already consented at the current version starts SILENTLY and goes
    * straight to the panel; anything else asks for consent. The middle branch
-   * is why re-pairing after a page reload does not re-prompt.
+   * is why re-pairing after a page reload does not re-prompt. It asks for the
+   * consent record alone: a stored session that could not be resumed is gone,
+   * the choice is not. Disconnect and sign-out remove the record.
    */
   const handleClick = useCallback(() => {
     if (!startSession) return
@@ -75,8 +77,7 @@ export function ConnectAiLauncher() {
         return null
       }
     })()
-    const sessionId = localStorage.getItem(AI_SESSION_ID_KEY)
-    if (stored?.version === AI_CONSENT_VERSION && sessionId) {
+    if (stored?.version === AI_CONSENT_VERSION) {
       startSession(stored.read ?? false)
         .then((ok) => (ok ? setShowPanel(true) : setStartError(true)))
         .catch(() => setStartError(true))

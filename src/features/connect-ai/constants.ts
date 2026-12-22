@@ -8,14 +8,22 @@ export const AI_PRIVACY_URL = 'https://spertsuite.com/ai-privacy'
 /** Session id for the current AI pairing, if any. */
 export const AI_SESSION_ID_KEY = 'spert_forecaster_ai_session_id'
 
+/**
+ * The session this browser created: its id with the server's `createdAt`, as
+ * `{id, seconds, nanoseconds}` in one value. Only this session is resumed (see
+ * lib/ai-session-record.ts).
+ */
+export const AI_SESSION_CREATED_KEY = 'spert_forecaster_ai_session_created'
+
 /** Recorded consent, so a returning browser can resume without re-prompting. */
 export const AI_CONSENT_KEY = 'spert_forecaster_ai_consent'
 
 /**
- * When sign-out cannot reach the server to end the session (e.g. offline), the
- * session id is parked here so the teardown can be retried on the next load /
- * when back online, and so the user can be told the AI may still have access
- * until then. Holds the session id string.
+ * When the server cannot be reached to end a session (e.g. offline), the session
+ * id is parked here so the teardown can be retried on the next load / when back
+ * online / at the next sign-in or sign-out, and so the user can be told the AI
+ * may still have access until then. Holds the session id, or several separated
+ * by commas.
  */
 export const AI_TEARDOWN_PENDING_KEY = 'spert_forecaster_ai_teardown_pending'
 
@@ -41,8 +49,9 @@ export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000
  * Length caps on user-authored text carried into the snapshot.
  *
  * These bound what a *user* can put in the payload. They are not a defence
- * against a hostile writer: the snapshot subcollection is writable by anyone
- * holding the session id, and such a write bypasses this builder entirely.
+ * against another writer: the rule on the snapshot limits a write to the
+ * `current` document of a session with Read Mode on, to four fields and to an
+ * expiry at most 8 days ahead. It checks neither who writes nor these lengths.
  */
 export const SNAPSHOT_TEXT_CAPS = {
   projectName: 200,

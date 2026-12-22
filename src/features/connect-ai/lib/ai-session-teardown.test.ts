@@ -36,6 +36,7 @@ import {
   retryPendingAiTeardown,
   getPendingAiTeardownSessionId,
   clearPendingAiTeardown,
+  isAiTeardownPending,
 } from './ai-session-teardown'
 import { AI_TEARDOWN_PENDING_KEY } from '../constants'
 
@@ -118,6 +119,30 @@ describe('endServerSession', () => {
     expect(ok).toBe(true)
     // The other session's pending retry must survive.
     expect(getPendingAiTeardownSessionId()).toBe('other-session')
+  })
+})
+
+describe('several sessions parked at once', () => {
+  it('a second failure is parked beside the first, once each', async () => {
+    setOnline(false)
+    await endServerSession('first')
+    await endServerSession(SID)
+    await endServerSession(SID)
+    expect(localStorage.getItem(AI_TEARDOWN_PENDING_KEY)).toBe(`first,${SID}`)
+    expect(isAiTeardownPending(SID)).toBe(true)
+  })
+
+  it('a retry ends every one, and keeps only those that still fail', async () => {
+    localStorage.setItem(AI_TEARDOWN_PENDING_KEY, `first,${SID},third`)
+    hoisted.callable.mockImplementation((arg) =>
+      (arg as { sessionId: string }).sessionId === SID ? Promise.reject(new Error('unavailable')) : Promise.resolve({ data: { success: true } }))
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    expect(await retryPendingAiTeardown()).toBe(false)
+
+    expect(hoisted.callable.mock.calls.map(([a]) => (a as { sessionId: string }).sessionId)).toEqual(['first', SID, 'third'])
+    expect(localStorage.getItem(AI_TEARDOWN_PENDING_KEY)).toBe(SID)
+    logged.mockRestore()
   })
 })
 
