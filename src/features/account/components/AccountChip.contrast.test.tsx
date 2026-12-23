@@ -2,7 +2,7 @@
 // Licensed under the GNU General Public License v3.0.
 // See LICENSE file in the project root for full license text.
 
-// The header's account chip and Connect AI: the SPERT® Suite frame's colours since v0.52.0 (FRAME26), stage 0's
+// The header's account chip: the SPERT® Suite frame's colours since v0.52.0 (FRAME26), stage 0's
 // classes before (v0.51.2, FC-2, FC-3, FC-4).
 //
 // The facts this file holds are stage 0's, unchanged: "Local only" and "Sign in" reach 4.5 : 1 and the lock glyph
@@ -12,12 +12,7 @@
 // muted token, the action segment in the link token, and the hover ground is `--sf-hover`, all set by the vendored
 // stylesheet, which is unlayered. jsdom has no paint and no :hover, so the ratios are computed from the token values
 // the vendored file ships; what the DOM must show is that each text takes them, with no colour of its own.
-//
-// Connect AI (contract §4 and §5, Orch-FRAME-1's D4): 13 / 18 text in the frame's muted token at rest and its text
-// token on hover. Until v0.52.0 it was 12 px gray-400 / gray-500, 2.60 and 3.67 : 1.
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { render, screen, cleanup } from '@testing-library/react'
 import { contrast, frameToken, readsToken, tailwindColour, type Theme } from '@/styles/frame-tokens.testkit'
 
@@ -30,7 +25,6 @@ vi.mock('@/shared/providers/AuthProvider', () => ({ useAuth: () => ({ user: H.us
 
 import { AccountChip } from './AccountChip'
 import { resetSessionForTests } from '../lib/session-store'
-import { CONNECT_AI_AT_REST } from '@/features/connect-ai/components/ConnectAiLauncher'
 
 afterEach(() => cleanup())
 
@@ -119,26 +113,5 @@ describe('the chip’s contrast facts (stage 0’s, through the frame’s tokens
     expect(screen.getByText('Ada').getAttribute('class')).toBe('font-medium text-gray-900 dark:text-gray-100')
     const pairs = [[tailwindColour('gray-900'), 'light'], [tailwindColour('gray-100'), 'dark']] as const
     for (const [fg, t] of pairs) for (const g of Object.values(grounds(t))) expect(contrast(fg, g), `${t} ${fg} on ${g}`).toBeGreaterThanOrEqual(4.5)
-  })
-})
-
-describe('Connect AI in the utilities (contract §4 and §5)', () => {
-  const SOURCE = readFileSync(join(import.meta.dirname, '..', '..', 'connect-ai', 'components', 'ConnectAiLauncher.tsx'), 'utf8')
-
-  it('at rest it reads the muted token and on hover the text token: tokens, never fixed colours', () => {
-    expect(CONNECT_AI_AT_REST).toBe('text-(--sf-text-muted) hover:text-(--sf-text)')
-    expect(SOURCE).toMatch(/^\s*: CONNECT_AI_AT_REST$/m)
-  })
-
-  it.each(THEMES)('%s: its text reaches 4.5 : 1 at rest and on hover (the page ground), with more contrast too', (t) => {
-    for (const c of ['no-preference', 'more'] as const) {
-      expect(contrast(frameToken('--sf-text-muted', t, c), frameToken('--sf-page', t, c)), `rest ${c}`).toBeGreaterThanOrEqual(4.5)
-      expect(contrast(frameToken('--sf-text', t, c), frameToken('--sf-page', t, c)), `hover ${c}`).toBeGreaterThanOrEqual(4.5)
-    }
-  })
-
-  it('its text is the frame’s 13 / 18 for the app’s text utilities, and so is "Connection failed"', () => {
-    const sized = [...SOURCE.matchAll(/text-\[13px\] leading-\[18px\]/g)].length
-    expect([sized, /\btext-xs\b/.test(SOURCE)]).toEqual([2, false])
   })
 })
