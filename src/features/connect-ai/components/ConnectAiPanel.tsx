@@ -9,6 +9,9 @@ import { callGeneratePairingCode } from '@/shared/firebase/callables'
 import { functionsInstance } from '@/shared/firebase/config'
 import { buildPairingPrompt } from '../copyPrompt'
 import type { AiSessionState } from '../hooks/useAiConnectivity'
+import { codeUsedText } from '../lib/code-used'
+import { ConnectAiSetupLink } from './ConnectAiSetupLink'
+import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { modalSurfaceProps } from '@/shared/lib/modal-surface'
 import { useDialogFocus } from '@/shared/hooks/useDialogFocus'
 import { useScrollLock } from '@/shared/hooks/useScrollLock'
@@ -20,7 +23,7 @@ interface ConnectAiPanelProps {
   onChangePermissions: (consentRead: boolean) => Promise<boolean>
   onDisconnect: () => Promise<void>
   /**
-   * Where focus goes when the panel closes (v0.50.4): the launcher's button. Without it, focus goes
+   * Where focus goes when the panel closes (v0.50.4): Connect AI in the navigation row. Without it, focus goes
    * back to what had it when the panel opened, which after the consent step is nothing.
    */
   returnFocusTo?: () => HTMLElement | null
@@ -32,10 +35,9 @@ const CODE_REFRESH_MS = 10 * 60 * 1000
 /**
  * The paired-session panel: pairing code, Read Mode toggle, Disconnect.
  *
- * A modal opened from the header button, matching SPERT Story Map's
- * ConnectPanel and SPERT Scheduler's ConnectAiPanel. It was an inline block
- * inside a Settings section until v0.38.0; see ConnectAiLauncher for why that
- * moved.
+ * A modal opened from Connect AI in the navigation row, matching SPERT Story
+ * Map's ConnectPanel and SPERT Scheduler's ConnectAiPanel. It was an inline
+ * block inside a Settings section until v0.38.0.
  */
 export function ConnectAiPanel({
   open, onClose, sessionState, onChangePermissions, onDisconnect, returnFocusTo,
@@ -46,9 +48,11 @@ export function ConnectAiPanel({
   const [copied, setCopied] = useState<'code' | 'prompt' | null>(null)
   const [permError, setPermError] = useState(false)
   const [disconnecting, setDisconnecting] = useState(false)
+  const [askingDisconnect, setAskingDisconnect] = useState(false)
+  const disconnectRef = useRef<HTMLButtonElement>(null)
   const refreshTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   // v0.50.4 (F6): open, focus goes to the panel itself, so its title is read; closed (Close, Done,
-  // Escape, the backdrop, Disconnect), back to the launcher. Before, focus never moved in.
+  // Escape, the backdrop, Disconnect), back to Connect AI in the row. Before, focus never moved in.
   const dialogRef = useRef<HTMLDivElement>(null)
   useDialogFocus(open, () => dialogRef.current, returnFocusTo)
 
@@ -88,13 +92,15 @@ export function ConnectAiPanel({
   // Escape closes, and the body does not scroll behind the modal — matching
   // ConfirmDialog, which is this app's modal reference.
   useEffect(() => {
-    if (!open) return
+    // While the Disconnect question is open, Escape is the question's alone: both
+    // listen on the document, and one press must not close both.
+    if (!open || askingDisconnect) return
     // preventDefault: the Escape is handled here, so an import preview behind the
     // panel does not also cancel (v0.48.1; see modal-surface.ts).
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); onClose() } }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [open, onClose])
+  }, [open, onClose, askingDisconnect])
   useScrollLock(open)
 
   const copy = async (kind: 'code' | 'prompt') => {
@@ -116,6 +122,7 @@ export function ConnectAiPanel({
   }
 
   const handleDisconnect = async () => {
+    setAskingDisconnect(false)
     setDisconnecting(true)
     try {
       await onDisconnect()
@@ -129,6 +136,7 @@ export function ConnectAiPanel({
   if (!open) return null
 
   return (
+    <>
     <div {...modalSurfaceProps} className="fixed inset-0 z-50 flex items-center justify-center" role="presentation">
       <div className="absolute inset-0 bg-black/50" onClick={onClose} aria-hidden="true" />
       <div
@@ -170,6 +178,11 @@ export function ConnectAiPanel({
             : 'Waiting for an AI assistant to connect.'}
         </span>
       </div>
+      {/* Always there, so a code used while the panel is open is announced, and always as tall as the sentence's two
+          lines, so nothing moves when it comes: the panel is centred, and a taller one would shift the copy buttons. */}
+      <p role="status" className="mt-1 min-h-10 text-sm text-spert-text dark:text-gray-200">
+        {sessionState.codeUsed !== null && codeUsedText(sessionState.codeUsed)}
+      </p>
 
       <div className="mt-4">
         <div className="text-xs font-medium uppercase tracking-wide text-spert-text-muted dark:text-gray-400">
@@ -192,23 +205,27 @@ export function ConnectAiPanel({
             <p className="mt-1 text-xs text-spert-text-muted dark:text-gray-400">
               Single-use, expires in 15 minutes.
             </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => void copy('code')}
-                className="rounded border border-spert-border px-3 py-1.5 text-sm dark:border-gray-600 dark:text-gray-200"
-              >
-                {copied === 'code' ? 'Copied' : 'Copy code'}
-              </button>
-              <button
-                type="button"
-                onClick={() => void copy('prompt')}
-                className="rounded bg-spert-blue px-3 py-1.5 text-sm font-medium text-white"
-              >
-                {copied === 'prompt' ? 'Copied' : 'Copy prompt for your AI'}
-              </button>
-            </div>
           </>
+        )}
+        {/* In every state of the code: also while it loads, and when it could not be made. */}
+        <ConnectAiSetupLink />
+        {code && !codeLoading && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void copy('code')}
+              className="rounded border border-spert-border px-3 py-1.5 text-sm dark:border-gray-600 dark:text-gray-200"
+            >
+              {copied === 'code' ? 'Copied' : 'Copy code'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void copy('prompt')}
+              className="rounded bg-spert-blue px-3 py-1.5 text-sm font-medium text-white"
+            >
+              {copied === 'prompt' ? 'Copied' : 'Copy prompt for your AI'}
+            </button>
+          </div>
         )}
       </div>
 
@@ -237,8 +254,9 @@ export function ConnectAiPanel({
 
       <div className="mt-5 flex items-center justify-between">
         <button
+          ref={disconnectRef}
           type="button"
-          onClick={() => void handleDisconnect()}
+          onClick={() => setAskingDisconnect(true)}
           disabled={disconnecting}
           className="rounded border border-spert-border px-3 py-1.5 text-sm text-red-600 disabled:opacity-50 dark:border-gray-600 dark:text-red-400"
         >
@@ -254,5 +272,17 @@ export function ConnectAiPanel({
       </div>
       </div>
     </div>
+    {/* After the panel, so it lies above it. Cancelled, focus goes back to Disconnect; confirmed, to the panel (its
+        Disconnect is disabled then) until the panel closes. */}
+    <ConfirmDialog
+      isOpen={askingDisconnect}
+      title="End this AI session?"
+      message="The AI will be disconnected and will no longer be able to read your project. To use an AI again, press Connect AI to start a new session."
+      confirmLabel="Disconnect"
+      onConfirm={() => void handleDisconnect()}
+      onCancel={() => setAskingDisconnect(false)}
+      returnFocusTo={() => (disconnecting ? dialogRef.current : disconnectRef.current)}
+    />
+    </>
   )
 }

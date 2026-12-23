@@ -109,7 +109,7 @@ describe('useKeyboardShortcuts', () => {
         <ConnectAiPanel
           open={false}
           onClose={vi.fn()}
-          sessionState={{ sessionActive: false, aiConnected: false, consentRead: true, sessionId: null }}
+          sessionState={{ sessionActive: false, aiConnected: false, consentRead: true, sessionId: null, codeUsed: null }}
           onChangePermissions={vi.fn(async () => true)}
           onDisconnect={vi.fn(async () => {})}
         />

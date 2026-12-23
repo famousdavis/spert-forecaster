@@ -71,7 +71,7 @@ describe('Connect AI and archive', () => {
     seed('p1', { p1: { archived: true } })
     const { result } = renderHook(() => useAiConnectivity())
     await act(async () => {
-      expect(await result.current.startSession(false)).toBe(true)
+      expect(await result.current.startSession(false)).toBe('started')
     })
     expect((sessionCreate()![1] as { openProductId: string }).openProductId).toBe('p2')
   })
@@ -101,7 +101,7 @@ describe('Connect AI and archive', () => {
     seed('p1', { p1: { archived: true }, p2: { archived: true }, p3: { archived: true } })
     const { result } = renderHook(() => useAiConnectivity())
     await act(async () => {
-      expect(await result.current.startSession(false)).toBe(false)
+      expect(await result.current.startSession(false)).toBe('failed')
     })
     expect(sessionCreate()).toBeUndefined()
   })

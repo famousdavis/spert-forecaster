@@ -4,6 +4,8 @@
 
 'use client'
 
+import { ConnectAiNavItem } from '@/features/connect-ai/components/ConnectAiNavItem'
+
 export type TabId = 'projects' | 'sprint-history' | 'forecast' | 'about' | 'settings'
 
 interface Tab {
@@ -11,10 +13,11 @@ interface Tab {
   label: string
 }
 
-// The navigation row's two zones (FRAME26, contract §3 "Navigation zones", v0.52.0), in row order. The DOM order, and
-// so the tab order, is the same as before the frame: Projects, Sprint History, Forecast, Settings, About, Help Center.
+// The navigation row's two zones (FRAME26, contract §3 "Navigation zones", v0.52.0), in row order, which is the DOM
+// order and so the Tab order: Projects, Sprint History, Forecast, then Connect AI, Settings, About, Help Center.
 // - WORK_TABS, on the left: the collection first ("Projects", named by its noun), then the project views.
-// - APP_TABS, on the right: Settings · About, always in that order, then the Help Center link.
+// - APP_TABS, on the right: Settings · About, always in that order, then the Help Center link. Connect AI comes first
+//   there, before Settings. It is not in APP_TABS: it opens a window, not a screen (ConnectAiNavItem).
 const WORK_TABS: readonly Tab[] = [
   { id: 'projects', label: 'Projects' },
   { id: 'sprint-history', label: 'Sprint History' },
@@ -86,6 +89,7 @@ export function TabNavigation({ activeTab, onTabChange }: TabNavigationProps) {
           ))}
         </div>
         <div className="sf-nav-app" data-sf="nav-app">
+          <ConnectAiNavItem />
           {APP_TABS.map((tab) => (
             <TabButton key={tab.id} tab={tab} activeTab={activeTab} onTabChange={onTabChange} />
           ))}

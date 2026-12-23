@@ -2,11 +2,12 @@
 // Licensed under the GNU General Public License v3.0.
 // See LICENSE file in the project root for full license text.
 
-// The five app-wide notices are the SPERT® Suite frame's (FRAME26, contract §3 "Notices slot", Orch-FRAME-1's D3,
+// The app-wide notices are the SPERT® Suite frame's (FRAME26, contract §3 "Notices slot", Orch-FRAME-1's D3,
 // v0.52.0): each one `.sf-notice` with its variant, at the full column width, with no margin, padding, radius, shadow
 // or colour of its own (the slot spaces them 12 px apart; the stylesheet gives the box and the text colours). The
 // frame's 28 px outlined dismiss button, `.sf-notice-dismiss`, is on exactly the notices' own "Got it" ×2 and
-// "Dismiss" ×2; every other button in a notice (the invitation's sign-in buttons and "✕", "Try again") keeps its look.
+// "Dismiss" ×3 (the third is Connect AI's start notice, v0.57.0); every other button in a notice (the invitation's
+// sign-in buttons and "✕", "Try again") keeps its look.
 // The wording, roles and order are unchanged (the order is AppShell.test.tsx's).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, cleanup, waitFor } from '@testing-library/react'
@@ -31,12 +32,14 @@ vi.mock('@/features/connect-ai/lib/ai-session-teardown', () => ({
   clearPendingAiTeardown: vi.fn(),
   AI_TEARDOWN_CHANGED_EVENT: 'x-ai-teardown-changed',
 }))
+vi.mock('@/features/connect-ai/ConnectAiLaunchProvider', () => ({ useConnectAiLaunch: () => ({ startProblem: 'failed', dismissProblem: vi.fn() }) }))
 
 import { FirstRunBanner } from './FirstRunBanner'
 import { LocalStorageWarningBanner } from './LocalStorageWarningBanner'
 import { ExportCheckWarning } from './ExportCheckWarning'
 import { InvitationBanner } from './InvitationBanner'
 import { AiTeardownBanner } from '@/features/connect-ai/components/AiTeardownBanner'
+import { ConnectAiStartNotice } from '@/features/connect-ai/components/ConnectAiStartNotice'
 import { useExportCheckStore } from '@/shared/state/export-check-store'
 
 beforeEach(() => {
@@ -65,6 +68,7 @@ const CASES = [
   ['InvitationBanner, verifying', () => { H.landing = 'claiming'; return render(<InvitationBanner />) }, 'sf-notice sf-notice--info relative', []],
   ['InvitationBanner, added elsewhere', () => { H.landing = 'claimed_elsewhere'; return render(<InvitationBanner />) }, 'sf-notice sf-notice--success relative', []],
   ['InvitationBanner, failed', () => { H.landing = 'failed'; return render(<InvitationBanner />) }, 'sf-notice sf-notice--caution relative', []],
+  ['ConnectAiStartNotice (error)', () => render(<ConnectAiStartNotice />), 'sf-notice sf-notice--error', ['Dismiss']],
 ] as const
 
 describe('the app-wide notices are the frame’s notices', () => {

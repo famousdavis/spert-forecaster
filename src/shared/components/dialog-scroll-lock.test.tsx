@@ -30,7 +30,7 @@ import { scrollLockHolds } from '@/shared/hooks/useScrollLock'
 
 afterEach(() => { cleanup(); document.body.style.overflow = '' })
 const noop = () => {}
-const SESSION = { sessionActive: false, aiConnected: false, consentRead: false, sessionId: null }
+const SESSION = { sessionActive: false, aiConnected: false, consentRead: false, sessionId: null, codeUsed: null }
 
 const DIALOGS: [string, (open: boolean) => React.ReactElement | null][] = [
   ['ConfirmDialog', (o) => <ConfirmDialog isOpen={o} title="Delete" message="Sure?" onConfirm={noop} onCancel={noop} />],

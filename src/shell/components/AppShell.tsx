@@ -28,7 +28,10 @@ import { InvitationBanner } from './InvitationBanner'
 import { LocalStorageWarningBanner } from './LocalStorageWarningBanner'
 import { ExportCheckWarning } from './ExportCheckWarning'
 import { AiConnectivityProvider } from '@/features/connect-ai/AiConnectivityProvider'
+import { ConnectAiLaunchProvider } from '@/features/connect-ai/ConnectAiLaunchProvider'
 import { AiTeardownBanner } from '@/features/connect-ai/components/AiTeardownBanner'
+import { ConnectAiStartNotice } from '@/features/connect-ai/components/ConnectAiStartNotice'
+import { ConnectAiWindows } from '@/features/connect-ai/components/ConnectAiWindows'
 // Deep imports rather than widening `@/features/projects`' barrel, which deliberately exports
 // only `ProjectsTab`. The precedent is two lines above; no lint rule enforces either choice.
 import { useImportState } from '@/features/projects/hooks/useImportState'
@@ -225,6 +228,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
     {/* Mounted here, not in the Settings section: the snapshot publisher and
         heartbeat must survive leaving the Settings tab. */}
     <AiConnectivityProvider>
+    <ConnectAiLaunchProvider projectsWait={awaitingCloud}>
     <div className="sf-app" data-sf="app">
       <a href="#main" className="sf-skip" data-sf="skip">Skip to main content</a>
 
@@ -245,6 +249,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
       <div className="sf-col sf-notices" data-sf="notices">
         <InvitationBanner />
         <AiTeardownBanner />
+        <ConnectAiStartNotice />
         <FirstRunBanner />
         <SignOutNotice />
         <LocalStorageWarningBanner />
@@ -271,7 +276,9 @@ export function AppShell({ children }: { children?: ReactNode }) {
       />
       <AccountAnnouncer />
       <UploadOffer />
+      <ConnectAiWindows />
     </div>
+    </ConnectAiLaunchProvider>
     </AiConnectivityProvider>
     </TooltipProvider>
   )

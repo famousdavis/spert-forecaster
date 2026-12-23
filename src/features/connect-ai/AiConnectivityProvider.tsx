@@ -11,9 +11,9 @@
 // tab: the snapshot publisher, the heartbeat, and the session-document
 // listener.
 //
-// The Connect AI *controls* live in Settings, but AppShell renders tabs
-// conditionally — so calling the hook inside the Settings section unmounts it
-// the moment the user navigates away. That is precisely when it matters most:
+// The Connect AI controls lived in Settings until v0.38.0, and AppShell renders
+// tabs conditionally — so calling the hook inside the Settings section unmounted
+// it the moment the user navigated away. That is precisely when it matters most:
 // the user leaves Settings, goes to the Forecast tab, runs a forecast, and the
 // AI keeps reading a snapshot from before the run, because the thing that
 // publishes updates is no longer mounted. The heartbeat stops too, so the

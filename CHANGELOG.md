@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.57.0 - 2026-12-22
+
+### Changed
+- Connect AI is now in the navigation row, just left of Settings, on every page. If there's no project to connect, it stays there but can't be used; point at it to see why.
+- Disconnect asks first, because ending a session means giving your AI assistant a new code.
+
+### Added
+- The Connect AI window tells you when an AI assistant used your code, with the time.
+- The Connect AI window links to the setup page, for the first time you use an AI assistant with the SPERT® Suite.
+
+### Fixed
+- If Connect AI can't start, a message at the top of the page says so, also when you're offline. Before, it could show nothing at all, or show "Connection failed" although it had connected.
+
 ## v0.56.2 - 2026-12-22
 
 ### Changed

@@ -87,7 +87,7 @@ import { renderHook, act, cleanup } from '@testing-library/react'
 import { syncBus } from '@/shared/firebase/sync-bus'
 import { useProjectStore } from '@/shared/state/project-store'
 import { useForecastResultsStore } from '@/shared/state/forecast-results-store'
-import { useAiConnectivity } from './useAiConnectivity'
+import { useAiConnectivity, type StartOutcome } from './useAiConnectivity'
 import { HEARTBEAT_INTERVAL_MS, SNAPSHOT_DEBOUNCE_MS } from '../constants'
 
 const ID_KEY = 'spert_forecaster_ai_session_id'
@@ -140,8 +140,8 @@ async function startWithStored(record: unknown) {
   const ok = await start(view)
   return { ...view, ok }
 }
-async function start(view: { result: { current: ReturnType<typeof useAiConnectivity> } }): Promise<boolean> {
-  let ok!: boolean
+async function start(view: { result: { current: ReturnType<typeof useAiConnectivity> } }): Promise<StartOutcome> {
+  let ok!: StartOutcome
   await act(async () => { ok = await view.result.current.startSession(true) })
   await settle()
   return ok
@@ -172,7 +172,7 @@ afterEach(() => {
 
 describe('a session this browser creates is recorded', () => {
   it('stores the id with the createdAt the server returned, in one value', async () => {
-    expect(await start(await loadPage())).toBe(true)
+    expect(await start(await loadPage())).toBe('started')
     const id = storedId()!
     const { seconds, nanoseconds } = relay.docs.get(pathOf(id))!.createdAt as typeof CREATED
     expect(storedRecord()).toEqual({ id, seconds, nanoseconds })
@@ -192,7 +192,7 @@ describe('a session this browser creates is recorded', () => {
   it('when the read after the create fails it works now, has no record, and is not resumed later', async () => {
     const first = await loadPage()
     relay.readFails = true
-    expect(await start(first)).toBe(true)
+    expect(await start(first)).toBe('started')
     const id = storedId()!
     expect(first.result.current.sessionState).toMatchObject({ sessionActive: true, sessionId: id })
     expect([storedRecord(), uploads().length > 0]).toEqual([null, true])
@@ -209,14 +209,14 @@ describe('a session this browser creates is recorded', () => {
     const view = await loadPage()
     let open!: () => void
     relay.readGate = new Promise((r) => { open = r })
-    let started!: Promise<boolean>
+    let started!: Promise<StartOutcome>
     await act(async () => { started = view.result.current.startSession(true) })
     const id = storedId()!
     await signOut()
     relay.writes = []
     await act(async () => { open() })
     await settle()
-    expect(await started).toBe(false)
+    expect(await started).toBe('stopped')
     expect(view.result.current.sessionState.sessionActive).toBe(false)
     expect([carriedOn(id), storedId(), storedRecord(), relay.docs.has(pathOf(id))]).toEqual([[], null, null, false])
   })
@@ -226,27 +226,27 @@ describe('a session this browser creates is recorded', () => {
     let open!: () => void
     relay.readGate = new Promise((r) => { open = r })
     relay.teardownFails = true
-    let started!: Promise<boolean>
+    let started!: Promise<StartOutcome>
     await act(async () => { started = view.result.current.startSession(true) })
     const id = storedId()!
     await signOut()
     await act(async () => { open() })
     await settle()
-    expect([await started, storedRecord(), localStorage.getItem(PENDING_KEY)]).toEqual([false, null, id])
+    expect([await started, storedRecord(), localStorage.getItem(PENDING_KEY)]).toEqual(['stopped', null, id])
   })
 
   it('a sign-out before the create lands: the session is ended once it has', async () => {
     const view = await loadPage()
     let land!: () => void
     relay.setGate = new Promise((r) => { land = r })
-    let started!: Promise<boolean>
+    let started!: Promise<StartOutcome>
     await act(async () => { started = view.result.current.startSession(true) })
     const id = storedId()!
     await signOut()
     expect(relay.docs.has(pathOf(id))).toBe(false) // nothing there yet for that sign-out to end
     await act(async () => { land() })
     await settle()
-    expect([await started, relay.docs.has(pathOf(id)), relay.ended]).toEqual([false, false, [id, id]])
+    expect([await started, relay.docs.has(pathOf(id)), relay.ended]).toEqual(['stopped', false, [id, id]])
   })
 })
 
@@ -260,7 +260,7 @@ describe('CONTROL — a stored session with the recorded createdAt is resumed', 
 
   it('by startSession', async () => {
     const { result, ok } = await startWithStored({ id: OLD, ...CREATED })
-    expect(ok).toBe(true)
+    expect(ok).toBe('started')
     expect(result.current.sessionState).toMatchObject({ sessionActive: true, sessionId: OLD })
     expect([uploads().length > 0, relay.ended, storedId()]).toEqual([true, [], OLD])
   })
@@ -286,7 +286,7 @@ describe.each(NOT_A_MATCH)('a stored session with %s is not resumed, and is ende
     // The Read Mode choice is not the session's: it stays.
     expect(localStorage.getItem(CONSENT_KEY)).not.toBeNull()
 
-    expect(await start(view)).toBe(true)
+    expect(await start(view)).toBe('started')
     expect(storedId()).not.toBe(OLD)
     expect(storedRecord()).toMatchObject({ id: storedId() })
     expect(carriedOn(OLD)).toEqual([])
@@ -294,7 +294,7 @@ describe.each(NOT_A_MATCH)('a stored session with %s is not resumed, and is ende
 
   it('by startSession: a new session starts under a new id', async () => {
     const { result, ok } = await startWithStored(record)
-    expect(ok).toBe(true)
+    expect(ok).toBe('started')
     expect([carriedOn(OLD), relay.ended]).toEqual([[], [OLD]])
     expect(storedId()).not.toBe(OLD)
     expect(storedRecord()).toMatchObject({ id: storedId() })
@@ -315,7 +315,7 @@ describe('a stored session that cannot be read from the server is not a match', 
     const view = await loadPage()
     seedStored({ id: OLD, ...CREATED })
     relay.readFails = true
-    expect(await start(view)).toBe(false)
+    expect(await start(view)).toBe('failed')
     expect([relay.writes, relay.ended, storedId(), storedRecord()]).toEqual([[], [], OLD, { id: OLD, ...CREATED }])
   })
 })
@@ -336,7 +336,7 @@ describe('the session listener', () => {
     await deliver({ ...CREATED, seconds: CREATED.seconds + 60 })
     await editProject()
     await advance(HEARTBEAT_INTERVAL_MS * 2)
-    expect(result.current.sessionState).toEqual({ sessionActive: false, aiConnected: false, consentRead: false, sessionId: null })
+    expect(result.current.sessionState).toEqual({ sessionActive: false, aiConnected: false, consentRead: false, sessionId: null, codeUsed: null })
     expect([carriedOn(OLD), relay.listeners.size]).toEqual([[], 0])
   })
 
@@ -385,7 +385,7 @@ describe('a refused session that cannot be ended yet', () => {
 
     const second = await loadPage()
     expect(second.result.current.sessionState.sessionActive).toBe(false)
-    expect(await start(second)).toBe(true)
+    expect(await start(second)).toBe('started')
     expect([carriedOn(OLD), storedId() === OLD]).toEqual([[], false])
   })
 
@@ -393,7 +393,7 @@ describe('a refused session that cannot be ended yet', () => {
     relay.teardownFails = true
     const { ok } = await startWithStored(null)
     const next = storedId()!
-    expect([ok, next === OLD, relay.ended]).toEqual([true, false, []])
+    expect([ok, next === OLD, relay.ended]).toEqual(['started', false, []])
 
     relay.teardownFails = false
     await signOut()
@@ -434,11 +434,11 @@ it('a sign-out while startSession is ending a refused session stops that start',
   seedStored(null)
   let open!: () => void
   relay.readGate = new Promise((r) => { open = r })
-  let started!: Promise<boolean>
+  let started!: Promise<StartOutcome>
   await act(async () => { started = view.result.current.startSession(true) })
   await signOut()
   await act(async () => { open() })
   await settle()
-  expect(await started).toBe(false)
+  expect(await started).toBe('stopped')
   expect([relay.writes.filter((w) => w.startsWith('set ')), storedId(), localStorage.getItem(CONSENT_KEY)]).toEqual([[], null, null])
 })
