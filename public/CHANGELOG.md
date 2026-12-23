@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.57.1 - 2026-12-23
+
+### Fixed
+- Opening SPERT® Forecaster in a second tab, or pressing Connect AI there, no longer ends an AI session that the first tab is still starting or using.
+
 ## v0.57.0 - 2026-12-22
 
 ### Changed

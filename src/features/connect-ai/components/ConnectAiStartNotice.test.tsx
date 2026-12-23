@@ -30,6 +30,7 @@ import { AI_CONSENT_KEY, AI_CONSENT_VERSION } from '../constants'
 const T = '2026-01-01T00:00:00.000Z'
 const FAILED = "Connect AI couldn't start. Check your internet connection, then press Connect AI to try again."
 const OFFLINE = "You're offline, so Connect AI couldn't start. When you're back online, press Connect AI to try again."
+const ELSEWHERE = 'Connect AI is already running in another tab of this browser. Press Connect AI again in a moment, or use that tab.'
 const PATHS = ['consent on record', 'the consent window'] as const
 
 beforeEach(() => {
@@ -68,14 +69,15 @@ async function arrange(path: (typeof PATHS)[number]) {
 
 describe.each(PATHS)('a start by %s', (path) => {
   it.each([
-    ['fails', () => H.startSession.mockResolvedValue('failed')],
-    ['throws', () => { vi.spyOn(console, 'error').mockImplementation(() => {}); H.startSession.mockRejectedValue(new Error('storage')) }],
-  ])('that %s: the error notice, with no window open, and focus on Connect AI', async (_how, fail) => {
+    ['fails', FAILED, () => H.startSession.mockResolvedValue('failed')],
+    ['finds the session in another tab', ELSEWHERE, () => H.startSession.mockResolvedValue('elsewhere')],
+    ['throws', FAILED, () => { vi.spyOn(console, 'error').mockImplementation(() => {}); H.startSession.mockRejectedValue(new Error('storage')) }],
+  ])('that %s: the error notice, with no window open, and focus on Connect AI', async (_how, said, fail) => {
     fail()
     const { start } = await arrange(path)
     control().focus()
     await start()
-    expect([words(), notice()!.className, consent(), panel()]).toEqual([FAILED, 'sf-notice sf-notice--error', null, null])
+    expect([words(), notice()!.className, consent(), panel()]).toEqual([said, 'sf-notice sf-notice--error', null, null])
     expect([...notice()!.querySelectorAll('button')].map((b) => [b.textContent, b.className, b.type])).toEqual([['Dismiss', 'sf-notice-dismiss', 'button']])
     expect(document.activeElement).toBe(control())
   })

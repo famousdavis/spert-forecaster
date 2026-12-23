@@ -5,6 +5,7 @@
 import { doc, getDocFromServer } from 'firebase/firestore'
 import { db } from '@/shared/firebase/config'
 import { AI_SESSION_CREATED_KEY, AI_SESSION_ID_KEY } from '../constants'
+import { isSessionHeld } from './ai-session-lock'
 import { endServerSession, isAiTeardownPending } from './ai-session-teardown'
 
 // Which stored session this browser may carry on with: only the one it created.
@@ -18,6 +19,10 @@ import { endServerSession, isAiTeardownPending } from './ai-session-teardown'
 // record decides the first; AI_SESSION_ID_KEY and the pending-teardown marker
 // serve the second. Refusing a session removes the record first, so the id can
 // wait in either of those places to be ended without ever being resumed.
+//
+// A session another tab is still creating has no record yet, and has none at all
+// when the read after the create failed. While that tab holds it (its lock,
+// ai-session-lock.ts), it is neither resumed nor ended here.
 
 const SESSIONS_COL = 'anonymous_sessions'
 
@@ -91,19 +96,28 @@ export function pairingOf(data: Record<string, unknown>): string | null {
 export type StoredSession =
   | { status: 'gone' }
   | { status: 'refused' }
+  /** No record here, and a tab is creating it or holds it: leave it alone. */
+  | { status: 'held' }
   | { status: 'own'; createdAt: CreatedAt; data: Record<string, unknown> }
 
 /**
  * Look at the document a stored id names, before anything is done with it. The
  * record is read after the document, so a sign-out meanwhile counts.
  *
+ * The lock is asked about first. The tab that creates a session has the lock before
+ * it stores the id, so "not held" means it has let go, and a record it wrote is
+ * there to be read. The lock counts only when there is no record: a session whose
+ * record does not match is refused whoever holds it.
+ *
  * @throws When the server cannot be read. That is never a match.
  */
 export async function checkStoredSession(sessionId: string): Promise<StoredSession> {
+  const held = await isSessionHeld(sessionId)
   const snap = await getDocFromServer(doc(db!, SESSIONS_COL, sessionId))
+  const createdAt = readSessionRecord(sessionId)
+  if (held && !createdAt) return { status: 'held' }
   if (!snap.exists()) return { status: 'gone' }
   const data = snap.data()
-  const createdAt = readSessionRecord(sessionId)
   if (!createdAt || !hasCreatedAt(data, createdAt)) return { status: 'refused' }
   const expiresAt = (data.expiresAt as { toDate?: () => Date } | null | undefined)?.toDate?.()
   if (expiresAt && expiresAt < new Date()) return { status: 'gone' }
@@ -131,12 +145,14 @@ export interface ClaimedSession {
 /**
  * The recorded `createdAt` when a start may carry on with this stored session,
  * with its latest pairing, or null when it needs a new one. A refused session is ended first, awaited:
- * the new id replaces this one in storage.
+ * the new id replaces this one in storage. 'held' when another tab has it: no new one may replace it
+ * there, or nobody would end it once that tab closes.
  *
  * @throws When the server cannot be read.
  */
-export async function claimStoredSession(sessionId: string): Promise<ClaimedSession | null> {
+export async function claimStoredSession(sessionId: string): Promise<ClaimedSession | 'held' | null> {
   const stored = await checkStoredSession(sessionId)
+  if (stored.status === 'held') return 'held'
   if (stored.status === 'refused') await endRefusedSession(sessionId)
   return stored.status === 'own' ? { createdAt: stored.createdAt, pairing: pairingOf(stored.data) } : null
 }

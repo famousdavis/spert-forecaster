@@ -235,6 +235,7 @@ describe('what a start came to', () => {
     const onSlow = vi.fn()
     let first!: Promise<StartOutcome>
     act(() => { first = view.result.current.startSession(false, onSlow) })
+    await flush() // the create is sent, and waits
     act(() => syncBus.emit({ type: 'ai:session-teardown', reason: 'signout' }))
     await flush(START_LIMIT_MS + 1)
     expect([onSlow.mock.calls.length, await start(view)]).toEqual([0, 'failed'])
