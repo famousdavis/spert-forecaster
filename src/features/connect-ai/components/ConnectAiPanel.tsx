@@ -178,8 +178,9 @@ export function ConnectAiPanel({
             : 'Waiting for an AI assistant to connect.'}
         </span>
       </div>
-      {/* Always there, so a code used while the panel is open is announced. */}
-      <p role="status" className="mt-1 text-sm text-spert-text dark:text-gray-200">
+      {/* Always there, so a code used while the panel is open is announced, and always as tall as the sentence's two
+          lines, so nothing moves when it comes: the panel is centred, and a taller one would shift the copy buttons. */}
+      <p role="status" className="mt-1 min-h-10 text-sm text-spert-text dark:text-gray-200">
         {sessionState.codeUsed !== null && codeUsedText(sessionState.codeUsed)}
       </p>
 

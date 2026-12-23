@@ -56,6 +56,18 @@ describe('the "code was used" line', () => {
     expect(line().className).toContain('text-sm')
   })
 
+  it('its space, two lines high, is there before any use and is the same after it, so nothing in the panel moves', async () => {
+    // jsdom has no layout, so this pins the classes: 40 px is two lines of the 14 px text. The positions were measured in Chrome.
+    const { rerender } = await show()
+    const before = line().className
+    expect(before.split(' ')).toEqual(expect.arrayContaining(['min-h-10', 'text-sm']))
+    for (const codeUsed of [Date.now(), Date.now() - 3 * 86_400_000, 'unknown'] as const) {
+      rerender(element(used(codeUsed)))
+      expect(line().textContent).not.toBe('')
+      expect(line().className).toBe(before)
+    }
+  })
+
   it('closing the panel does not clear it; without a time it has none', async () => {
     const { rerender } = await show(used('unknown'))
     const words = "An AI assistant has used your code. If you didn't give it the code, press Disconnect."
