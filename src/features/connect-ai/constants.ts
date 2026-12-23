@@ -42,6 +42,13 @@ export const SNAPSHOT_DEBOUNCE_MS = 2_000
 /** Effect C's cadence. The server treats a browser as connected for 90 s. */
 export const HEARTBEAT_INTERVAL_MS = 30_000
 
+/**
+ * How long a start may run before the user is told it did not start. The start
+ * itself is not cancelled: a Firestore write does not settle while the server is
+ * unreachable, and it may still land.
+ */
+export const START_LIMIT_MS = 10_000
+
 /** Session lifetime, refreshed by every heartbeat. */
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000
 

@@ -38,7 +38,7 @@ const SURFACES: Array<{ name: string; el: (onClose: () => void) => ReactElement 
       <ConnectAiPanel
         open
         onClose={onClose}
-        sessionState={{ sessionActive: false, aiConnected: false, consentRead: true, sessionId: null }}
+        sessionState={{ sessionActive: false, aiConnected: false, consentRead: true, sessionId: null, codeUsed: null }}
         onChangePermissions={vi.fn(async () => true)}
         onDisconnect={vi.fn(async () => {})}
       />

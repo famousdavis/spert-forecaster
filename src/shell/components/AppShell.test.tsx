@@ -66,9 +66,10 @@ describe('AppShell — crosslink wiring', () => {
       '<AppHeader',
       '<TabNavigation',
       // ACCT26: ACCOUNT-CONTRACT §11.1's order (invitation, first-run, Terms / elsewhere sign-out, caution, moved line,
-      // candidates line); the Connect AI teardown and the export check keep their places relative to those.
+      // candidates line); the two Connect AI notices and the export check keep their places relative to those.
       '<InvitationBanner />',
       '<AiTeardownBanner />',
+      '<ConnectAiStartNotice />',
       '<FirstRunBanner />',
       '<SignOutNotice />',
       '<LocalStorageWarningBanner />',
@@ -79,7 +80,7 @@ describe('AppShell — crosslink wiring', () => {
     ].map(at)
     expect(order).toEqual([...order].sort((a, b) => a - b))
     // Each rendered exactly once.
-    for (const banner of ['<InvitationBanner', '<AiTeardownBanner', '<FirstRunBanner', '<SignOutNotice', '<LocalStorageWarningBanner', '<MovedLineNotice', '<CandidatesLine', '<ExportCheckWarning']) {
+    for (const banner of ['<InvitationBanner', '<AiTeardownBanner', '<ConnectAiStartNotice', '<FirstRunBanner', '<SignOutNotice', '<LocalStorageWarningBanner', '<MovedLineNotice', '<CandidatesLine', '<ExportCheckWarning']) {
       expect(SOURCE.split(banner).length - 1, banner).toBe(1)
     }
   })

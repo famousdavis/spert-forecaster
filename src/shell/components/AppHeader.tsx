@@ -9,7 +9,6 @@ import Link from 'next/link'
 import { APP_DESCRIPTION } from '@/shared/constants'
 import { HeaderThemeToggle } from '@/shared/components/ThemeToggle'
 import { AccountChip } from '@/features/account/components/AccountChip'
-import { ConnectAiLauncher } from '@/features/connect-ai/components/ConnectAiLauncher'
 
 /*
  * The frame's brand row (FRAME26, contract §3, v0.52.0): a 56 px band on the page ground, in the shared 1600 px column.
@@ -79,7 +78,6 @@ export function AppHeader({ onNavigateHome, onOpenAccount, accountButtonRef }: A
         </Link>
         <p className="sf-tagline" data-sf="tagline">{APP_DESCRIPTION}</p>
         <div className="sf-utils" data-sf="utils">
-          <ConnectAiLauncher />
           <HeaderThemeToggle />
           <AccountChip buttonRef={accountButtonRef} onOpen={onOpenAccount} />
         </div>

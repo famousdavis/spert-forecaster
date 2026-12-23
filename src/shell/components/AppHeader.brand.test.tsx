@@ -10,7 +10,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, createEvent, cleanup } from '@testing-library/react'
 
-vi.mock('@/features/connect-ai/components/ConnectAiLauncher', () => ({ ConnectAiLauncher: () => <button type="button">Connect AI</button> }))
 vi.mock('@/shared/components/ThemeToggle', () => ({ HeaderThemeToggle: () => <button type="button">Theme</button> }))
 vi.mock('@/features/account/components/AccountChip', () => ({ AccountChip: () => <button type="button">Chip</button> }))
 
@@ -64,14 +63,14 @@ describe('the brand link', () => {
 })
 
 describe('the brand row', () => {
-  it('is the frame’s bar: the brand, the tagline, then the utilities (Connect AI · theme · chip), and no heading', () => {
+  it('is the frame’s bar: the brand, the tagline, then the utilities (theme · chip; Connect AI left for the navigation row in v0.57.0), and no heading', () => {
     const { container } = render(<AppHeader onNavigateHome={vi.fn()} onOpenAccount={vi.fn()} accountButtonRef={{ current: null }} />)
     const header = container.querySelector('header')!
     expect(header.className).toBe('sf-bar')
     const row = header.firstElementChild!
     expect([row.className, [...row.children].map((c) => c.getAttribute('data-sf'))]).toEqual(['sf-col sf-bar-row', ['brand', 'tagline', 'utils']])
     expect(screen.getByText(APP_DESCRIPTION).className).toBe('sf-tagline')
-    expect([...header.querySelector('[data-sf="utils"]')!.children].map((c) => c.textContent)).toEqual(['Connect AI', 'Theme', 'Chip'])
+    expect([...header.querySelector('[data-sf="utils"]')!.children].map((c) => c.textContent)).toEqual(['Theme', 'Chip'])
     expect(header.querySelector('h1, h2, h3, h4, h5, h6, [role="heading"]')).toBeNull()
     // The ® is the frame's muted mark, outside both gradient words.
     expect(header.querySelector('.sf-mark')!.textContent).toBe('®')

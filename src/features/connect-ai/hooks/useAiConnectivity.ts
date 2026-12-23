@@ -32,26 +32,45 @@ import { useForecastResultsStore, selectRecordFor } from '@/shared/state/forecas
 import { readForecastInputSnapshot } from '@/shared/state/forecast-snapshot-source'
 import { buildSnapshot } from '../lib/build-snapshot'
 import {
-  checkStoredSession, claimStoredSession, endRefusedSession, hasCreatedAt, recordCreatedSession, type CreatedAt,
+  checkStoredSession, claimStoredSession, endRefusedSession, hasCreatedAt, pairingOf, recordCreatedSession,
+  type CreatedAt,
 } from '../lib/ai-session-record'
 import { endServerSession, retryPendingAiTeardown, runServerTeardown } from '../lib/ai-session-teardown'
 import {
   AI_CONSENT_KEY, AI_CONSENT_VERSION, AI_SESSION_CREATED_KEY, AI_SESSION_ID_KEY,
-  HEARTBEAT_INTERVAL_MS, SESSION_TTL_MS, SNAPSHOT_DEBOUNCE_MS,
+  HEARTBEAT_INTERVAL_MS, SESSION_TTL_MS, SNAPSHOT_DEBOUNCE_MS, START_LIMIT_MS,
 } from '../constants'
 
 const SESSIONS_COL = 'anonymous_sessions'
+
+/**
+ * When an assistant last used this session's code: this browser's clock in ms;
+ * 'unknown' when it was before this page load; null when no code was used.
+ */
+export type CodeUsed = number | 'unknown' | null
+
+/**
+ * How a start ended. 'starting': another start is running and still in its time
+ * limit, so nothing failed. 'stopped': a sign-out or Disconnect overtook it.
+ */
+export type StartOutcome = 'started' | 'failed' | 'starting' | 'stopped'
 
 export interface AiSessionState {
   sessionActive: boolean
   aiConnected: boolean
   consentRead: boolean
   sessionId: string | null
+  codeUsed: CodeUsed
+}
+
+const NO_SESSION: AiSessionState = {
+  sessionActive: false, aiConnected: false, consentRead: false, sessionId: null, codeUsed: null,
 }
 
 export interface UseAiConnectivityResult {
   sessionState: AiSessionState
-  startSession: (consentRead: boolean) => Promise<boolean>
+  /** `onSlow` is called once, when the start has run for START_LIMIT_MS; the start goes on. */
+  startSession: (consentRead: boolean, onSlow?: () => void) => Promise<StartOutcome>
   stopSession: () => Promise<void>
   changePermissions: (consentRead: boolean) => Promise<boolean>
 }
@@ -121,16 +140,16 @@ async function createSession(
 }
 
 export function useAiConnectivity(): UseAiConnectivityResult {
-  const [sessionState, setSessionState] = useState<AiSessionState>({
-    sessionActive: false, aiConnected: false, consentRead: false, sessionId: null,
-  })
+  const [sessionState, setSessionState] = useState<AiSessionState>(NO_SESSION)
 
   const activeSessionIdRef = useRef<string | null>(null)
   const sessionUnsubRef = useRef<(() => void) | null>(null)
   const heartbeatRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const snapshotTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const consentReadRef = useRef(false)
-  const startInFlightRef = useRef(false)
+  const startInFlightRef = useRef<{ stops: number; slow: boolean } | null>(null)
+  // The latest pairing seen on this session (`pairingOf`), kept only here.
+  const pairingRef = useRef<string | null>(null)
   // Rises at every stopSession, so a start that was waiting on the network knows
   // it was overtaken by a sign-out or Disconnect.
   const stopsRef = useRef(0)
@@ -288,7 +307,7 @@ export function useAiConnectivity(): UseAiConnectivityResult {
         if (code === 'not-found' || code === 'permission-denied') {
           if (heartbeatRef.current) clearInterval(heartbeatRef.current)
           heartbeatRef.current = null
-          setSessionState((prev) => ({ ...prev, sessionActive: false }))
+          setSessionState((prev) => ({ ...prev, sessionActive: false, codeUsed: null }))
         }
         console.error('[AI] Heartbeat error:', err)
       }
@@ -314,28 +333,37 @@ export function useAiConnectivity(): UseAiConnectivityResult {
 
   // ── Session document listener (drives the "AI connected" indicator) ───────
   // `createdAt` is the value recorded for this session, or null when the read
-  // after the create failed: such a session has nothing to compare.
-  const subscribeSession = useCallback((sessionId: string, createdAt: CreatedAt | null) => {
+  // after the create failed: such a session has nothing to compare. `pairing` is the
+  // latest one already on the session; a different one here is a code used just now.
+  const subscribeSession = useCallback((
+    sessionId: string, createdAt: CreatedAt | null, pairing: string | null,
+  ) => {
     if (!db) return
     sessionUnsubRef.current?.()
+    pairingRef.current = pairing
     const onNext = (snap: DocumentSnapshot) => {
       const d = snap.data()
       const replaced = !!d && !!createdAt && !hasCreatedAt(d, createdAt)
       if (!d || replaced) {
         localTeardown()
-        setSessionState({ sessionActive: false, aiConnected: false, consentRead: false, sessionId: null })
+        setSessionState(NO_SESSION)
         if (replaced) void endRefusedSession(sessionId)
         return
       }
       const seen = (d.aiLastSeenAt as { toDate?: () => Date } | null)?.toDate?.()
+      const latest = pairingOf(d)
+      const usedNow = latest !== null && latest !== pairingRef.current
+      if (usedNow) pairingRef.current = latest
+      const now = Date.now()
       setSessionState((prev) => ({
         ...prev,
-        aiConnected: !!seen && Date.now() - seen.getTime() < 90_000,
+        aiConnected: !!seen && now - seen.getTime() < 90_000,
+        codeUsed: usedNow ? now : prev.codeUsed,
       }))
     }
     const onError = (err: FirestoreError) => {
       console.error('[AI] Session listener error:', err)
-      setSessionState((prev) => ({ ...prev, sessionActive: false }))
+      setSessionState((prev) => ({ ...prev, sessionActive: false, codeUsed: null }))
     }
     sessionUnsubRef.current = onSnapshot(doc(db, SESSIONS_COL, sessionId), onNext, onError)
   }, [localTeardown])
@@ -365,25 +393,42 @@ export function useAiConnectivity(): UseAiConnectivityResult {
   }, [localTeardown])
 
   // ── Start / resume ────────────────────────────────────────────────────────
-  const startSession = useCallback(async (consentRead: boolean): Promise<boolean> => {
-    if (!db || !isFirebaseAvailable) return false
-    if (startInFlightRef.current) return false
+  const startSession = useCallback(async (
+    consentRead: boolean, onSlow?: () => void,
+  ): Promise<StartOutcome> => {
+    if (!db || !isFirebaseAvailable) return 'failed'
+    const running = startInFlightRef.current
+    if (running) {
+      // Past its limit, or stopped but still waiting on the network: it blocks this
+      // start, and the user has to hear so. Otherwise the press changes nothing.
+      return running.slow || running.stops !== stopsRef.current ? 'failed' : 'starting'
+    }
     const project = getViewedProject()
-    if (!project) return false
-    startInFlightRef.current = true
+    if (!project) return 'failed'
     const stops = stopsRef.current
+    const start = { stops, slow: false }
+    startInFlightRef.current = start
+    const failed = (): StartOutcome => (stopsRef.current === stops ? 'failed' : 'stopped')
+    const limit = setTimeout(() => {
+      if (stopsRef.current !== stops) return
+      start.slow = true
+      onSlow?.()
+    }, START_LIMIT_MS)
     try {
       const storedId = localStorage.getItem(AI_SESSION_ID_KEY)
       let createdAt: CreatedAt | null = null
+      let pairing: string | null = null
 
       if (storedId) {
         try {
-          createdAt = await claimStoredSession(storedId)
+          const claimed = await claimStoredSession(storedId)
+          createdAt = claimed?.createdAt ?? null
+          pairing = claimed?.pairing ?? null
         } catch (err) {
           console.error('[AI] Session check failed:', err)
-          return false
+          return failed()
         }
-        if (stopsRef.current !== stops) return false
+        if (stopsRef.current !== stops) return 'stopped'
       }
       const resuming = createdAt !== null
       const sessionId = storedId && resuming ? storedId : crypto.randomUUID()
@@ -407,13 +452,13 @@ export function useAiConnectivity(): UseAiConnectivityResult {
         } catch (err) {
           console.error('[AI] Resume failed:', err)
           activeSessionIdRef.current = null
-          return false
+          return failed()
         }
       } else {
         const created = await createSession(sessionId, project.id, consentRead)
         if (!created.ok) {
           activeSessionIdRef.current = null
-          return false
+          return failed()
         }
         createdAt = created.createdAt
       }
@@ -422,16 +467,19 @@ export function useAiConnectivity(): UseAiConnectivityResult {
         // Signed out or disconnected meanwhile. That teardown may have run before
         // the create landed, so end this session rather than carry on with it.
         await endServerSession(sessionId)
-        return false
+        return 'stopped'
       }
 
-      subscribeSession(sessionId, createdAt)
+      subscribeSession(sessionId, createdAt, pairing)
       startHeartbeat(sessionId)
-      setSessionState({ sessionActive: true, aiConnected: false, consentRead, sessionId })
+      setSessionState({
+        sessionActive: true, aiConnected: false, consentRead, sessionId, codeUsed: pairing === null ? null : 'unknown',
+      })
       if (consentRead) scheduleSnapshot(true)
-      return true
+      return 'started'
     } finally {
-      startInFlightRef.current = false
+      clearTimeout(limit)
+      startInFlightRef.current = null
     }
   }, [subscribeSession, startHeartbeat, scheduleSnapshot])
 
@@ -442,7 +490,7 @@ export function useAiConnectivity(): UseAiConnectivityResult {
     localStorage.removeItem(AI_SESSION_ID_KEY)
     localStorage.removeItem(AI_SESSION_CREATED_KEY)
     localStorage.removeItem(AI_CONSENT_KEY)
-    setSessionState({ sessionActive: false, aiConnected: false, consentRead: false, sessionId: null })
+    setSessionState(NO_SESSION)
   }, [teardown])
 
   const changePermissions = useCallback(async (consentRead: boolean): Promise<boolean> => {
@@ -529,11 +577,12 @@ export function useAiConnectivity(): UseAiConnectivityResult {
         const agrees = stored.data.consentRead === chosen
         activeSessionIdRef.current = storedId
         consentReadRef.current = chosen && agrees
-        subscribeSession(storedId, stored.createdAt)
+        const pairing = pairingOf(stored.data)
+        subscribeSession(storedId, stored.createdAt, pairing)
         startHeartbeat(storedId)
         setSessionState({
           sessionActive: true, aiConnected: false,
-          consentRead: chosen && agrees, sessionId: storedId,
+          consentRead: chosen && agrees, sessionId: storedId, codeUsed: pairing === null ? null : 'unknown',
         })
         if (agrees || !(await restoreConsent(storedId, chosen))) return
         // Chosen on, and the relay has it now. Only here does Read Mode come on,

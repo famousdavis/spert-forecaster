@@ -74,7 +74,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { renderHook, act, waitFor } from '@testing-library/react'
 import { useProjectStore } from '@/shared/state/project-store'
 import { useForecastResultsStore } from '@/shared/state/forecast-results-store'
-import { useAiConnectivity } from './useAiConnectivity'
+import { useAiConnectivity, type StartOutcome } from './useAiConnectivity'
 import { syncBus } from '@/shared/firebase/sync-bus'
 import { AI_SESSION_CREATED_KEY, AI_SESSION_ID_KEY, AI_CONSENT_KEY } from '../constants'
 
@@ -352,14 +352,15 @@ describe('startSession — the session lifecycle', () => {
 
     // Both started before either resolves. Without the reentrancy guard both
     // proceed and one pairing gets two session documents.
-    let second!: Promise<boolean>
+    let second!: Promise<StartOutcome>
     await act(async () => {
       const first = result.current.startSession(true)
       second = result.current.startSession(true)
       await Promise.all([first, second])
     })
 
-    expect(await second).toBe(false)
+    // Not 'failed' (until v0.57.0 both were `false`): the first press's start is running and may succeed.
+    expect(await second).toBe('starting')
     const creates = hoisted.setDoc.mock.calls.filter(
       (c) => !String((c[0] as { path: string }).path).includes('snapshot')
     )

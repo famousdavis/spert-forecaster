@@ -79,6 +79,15 @@ export async function recordCreatedSession(sessionId: string): Promise<CreatedAt
   }
 }
 
+/**
+ * What the relay wrote at the latest pairing, or null when no assistant has used a
+ * code yet. Every pairing writes a new value, so a change means a code was used.
+ * Compared, never shown, logged or stored.
+ */
+export function pairingOf(data: Record<string, unknown>): string | null {
+  return typeof data.tokenHash === 'string' ? data.tokenHash : null
+}
+
 export type StoredSession =
   | { status: 'gone' }
   | { status: 'refused' }
@@ -113,15 +122,21 @@ export async function endRefusedSession(sessionId: string): Promise<void> {
   if (localStorage.getItem(AI_SESSION_ID_KEY) === sessionId) localStorage.removeItem(AI_SESSION_ID_KEY)
 }
 
+/** A stored session a start may carry on with. */
+export interface ClaimedSession {
+  createdAt: CreatedAt
+  pairing: string | null
+}
+
 /**
  * The recorded `createdAt` when a start may carry on with this stored session,
- * or null when it needs a new one. A refused session is ended first, awaited:
+ * with its latest pairing, or null when it needs a new one. A refused session is ended first, awaited:
  * the new id replaces this one in storage.
  *
  * @throws When the server cannot be read.
  */
-export async function claimStoredSession(sessionId: string): Promise<CreatedAt | null> {
+export async function claimStoredSession(sessionId: string): Promise<ClaimedSession | null> {
   const stored = await checkStoredSession(sessionId)
   if (stored.status === 'refused') await endRefusedSession(sessionId)
-  return stored.status === 'own' ? stored.createdAt : null
+  return stored.status === 'own' ? { createdAt: stored.createdAt, pairing: pairingOf(stored.data) } : null
 }
