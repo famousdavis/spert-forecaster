@@ -22,7 +22,7 @@ import type { StartOutcome } from './hooks/useAiConnectivity'
 import { connectAiUnavailableReason } from './lib/unavailable-reason'
 
 /** Why the last press did not start a session, as far as the app can tell. */
-export type StartProblem = 'failed' | 'offline'
+export type StartProblem = 'failed' | 'offline' | 'elsewhere'
 
 interface ConnectAiLaunch {
   /** A session is live: the control reads "AI". */
@@ -95,8 +95,8 @@ export function ConnectAiLaunchProvider({ projectsWait, children }: ConnectAiLau
       outcome = 'failed'
     }
     if (outcome === 'starting') return // the earlier press's start goes on, and reports for itself
-    if (outcome === 'failed') {
-      if (!late) report('failed') // late: already said, and perhaps dismissed since
+    if (outcome === 'failed' || outcome === 'elsewhere') {
+      if (!late) report(outcome) // late: already said, and perhaps dismissed since
       return
     }
     setConsentOpen(false)

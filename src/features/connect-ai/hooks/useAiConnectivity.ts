@@ -33,8 +33,9 @@ import { readForecastInputSnapshot } from '@/shared/state/forecast-snapshot-sour
 import { buildSnapshot } from '../lib/build-snapshot'
 import {
   checkStoredSession, claimStoredSession, endRefusedSession, hasCreatedAt, pairingOf, recordCreatedSession,
-  type CreatedAt,
+  type ClaimedSession, type CreatedAt,
 } from '../lib/ai-session-record'
+import { holdSession, type LetGo } from '../lib/ai-session-lock'
 import { endServerSession, retryPendingAiTeardown, runServerTeardown } from '../lib/ai-session-teardown'
 import {
   AI_CONSENT_KEY, AI_CONSENT_VERSION, AI_SESSION_CREATED_KEY, AI_SESSION_ID_KEY,
@@ -52,8 +53,9 @@ export type CodeUsed = number | 'unknown' | null
 /**
  * How a start ended. 'starting': another start is running and still in its time
  * limit, so nothing failed. 'stopped': a sign-out or Disconnect overtook it.
+ * 'elsewhere': another tab is starting a session or holds one this tab cannot join.
  */
-export type StartOutcome = 'started' | 'failed' | 'starting' | 'stopped'
+export type StartOutcome = 'started' | 'failed' | 'starting' | 'stopped' | 'elsewhere'
 
 export interface AiSessionState {
   sessionActive: boolean
@@ -111,6 +113,17 @@ async function restoreConsent(sessionId: string, chosen: boolean): Promise<boole
   return chosen && restored
 }
 
+/** What a start may do with the stored id, if there is one. 'failed': the server could not be read. */
+async function claimStored(storedId: string | null): Promise<ClaimedSession | 'held' | 'failed' | null> {
+  if (!storedId) return null
+  try {
+    return await claimStoredSession(storedId)
+  } catch (err) {
+    console.error('[AI] Session check failed:', err)
+    return 'failed'
+  }
+}
+
 /** Create a session document, and record it as this browser's own. */
 async function createSession(
   sessionId: string, openProductId: string, consentRead: boolean,
@@ -148,6 +161,8 @@ export function useAiConnectivity(): UseAiConnectivityResult {
   const snapshotTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const consentReadRef = useRef(false)
   const startInFlightRef = useRef<{ stops: number; slow: boolean } | null>(null)
+  // Set while this tab holds the session it created (ai-session-lock.ts).
+  const letGoRef = useRef<LetGo | null>(null)
   // The latest pairing seen on this session (`pairingOf`), kept only here.
   const pairingRef = useRef<string | null>(null)
   // Rises at every stopSession, so a start that was waiting on the network knows
@@ -166,13 +181,21 @@ export function useAiConnectivity(): UseAiConnectivityResult {
   useEffect(() => { viewedProjectRef.current = viewedProject }, [viewedProject])
   useEffect(() => { consentReadRef.current = sessionState.consentRead }, [sessionState.consentRead])
 
+  /** Other tabs may end this tab's session again. Resolves once the browser has released it. */
+  const letGoOfSession = useCallback(async () => {
+    const letGo = letGoRef.current
+    letGoRef.current = null
+    await letGo?.()
+  }, [])
+
   const localTeardown = useCallback(() => {
+    void letGoOfSession()
     sessionUnsubRef.current?.()
     sessionUnsubRef.current = null
     if (heartbeatRef.current) { clearInterval(heartbeatRef.current); heartbeatRef.current = null }
     if (snapshotTimerRef.current) { clearTimeout(snapshotTimerRef.current); snapshotTimerRef.current = null }
     activeSessionIdRef.current = null
-  }, [])
+  }, [letGoOfSession])
 
   // ── Effect B: the snapshot ────────────────────────────────────────────────
   const writeSnapshot = useCallback(() => {
@@ -408,30 +431,31 @@ export function useAiConnectivity(): UseAiConnectivityResult {
     const stops = stopsRef.current
     const start = { stops, slow: false }
     startInFlightRef.current = start
-    const failed = (): StartOutcome => (stopsRef.current === stops ? 'failed' : 'stopped')
+    const failed = (): StartOutcome => {
+      void letGoOfSession()
+      return stopsRef.current === stops ? 'failed' : 'stopped'
+    }
     const limit = setTimeout(() => {
       if (stopsRef.current !== stops) return
       start.slow = true
       onSlow?.()
     }, START_LIMIT_MS)
     try {
+      // Still held here only when this tab's own session died: it must not be
+      // taken for another tab's.
+      await letGoOfSession()
       const storedId = localStorage.getItem(AI_SESSION_ID_KEY)
-      let createdAt: CreatedAt | null = null
-      let pairing: string | null = null
-
-      if (storedId) {
-        try {
-          const claimed = await claimStoredSession(storedId)
-          createdAt = claimed?.createdAt ?? null
-          pairing = claimed?.pairing ?? null
-        } catch (err) {
-          console.error('[AI] Session check failed:', err)
-          return failed()
-        }
-        if (stopsRef.current !== stops) return 'stopped'
-      }
+      const claimed = await claimStored(storedId)
+      if (stopsRef.current !== stops) return 'stopped'
+      if (claimed === 'failed') return 'failed'
+      if (claimed === 'held') return 'elsewhere'
+      let createdAt = claimed?.createdAt ?? null
+      const pairing = claimed?.pairing ?? null
       const resuming = createdAt !== null
       const sessionId = storedId && resuming ? storedId : crypto.randomUUID()
+      // Held before the id is stored, where another tab can find it.
+      if (!resuming) letGoRef.current = await holdSession(sessionId)
+      if (stopsRef.current !== stops) return failed()
 
       localStorage.setItem(AI_SESSION_ID_KEY, sessionId)
       localStorage.setItem(AI_CONSENT_KEY, JSON.stringify({
@@ -481,7 +505,7 @@ export function useAiConnectivity(): UseAiConnectivityResult {
       clearTimeout(limit)
       startInFlightRef.current = null
     }
-  }, [subscribeSession, startHeartbeat, scheduleSnapshot])
+  }, [letGoOfSession, subscribeSession, startHeartbeat, scheduleSnapshot])
 
   const stopSession = useCallback(async () => {
     stopsRef.current += 1
@@ -565,7 +589,7 @@ export function useAiConnectivity(): UseAiConnectivityResult {
     void (async () => {
       try {
         const stored = await checkStoredSession(storedId)
-        if (cancelled || stored.status === 'gone') return
+        if (cancelled || stored.status === 'gone' || stored.status === 'held') return
         if (stored.status === 'refused') {
           await endRefusedSession(storedId)
           return
