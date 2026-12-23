@@ -10,7 +10,7 @@
    Each app sets --app-grad-light and --app-grad-dark to its HDR26 title gradient. */
 
 :root {
-  --sf-version: "5";
+  --sf-version: "6";
   --sf-col-max: 1600px;
   --sf-gutter: 32px;
   --sf-bar-h: 56px;
@@ -113,9 +113,20 @@
   text-decoration: none; white-space: nowrap; cursor: pointer; }
 .sf-tab:hover { color: var(--sf-text); }
 .sf-tab[aria-current="page"] { color: var(--sf-accent-text); border-bottom-color: var(--sf-accent); }
+/* v6: an item that is unavailable now (Connect AI with nothing open): Settings' grey, no darkening, no hand. It stays
+   focusable and its title says why (contract §7). After .sf-tab:hover on purpose: equal specificity, so the later wins. */
+.sf-tab[aria-disabled="true"] { color: var(--sf-text-muted); cursor: default; }
 .sf-help { display: inline-flex; align-items: center; gap: 2px; padding: 0 4px 0 12px; color: var(--sf-text-muted);
   font: 400 14px/20px var(--sf-font); text-decoration: none; white-space: nowrap; }
 .sf-help:hover { text-decoration: underline; }
+/* v6: opt-in, for a row whose items do not all fit at 1024 px (Story Map's product views, contract §3 Narrow windows).
+   Below 1280, fractional widths under zoom included; 1280 itself is as before. The work zone's negative margin equals
+   the first tab's side padding, so its label still starts at C. */
+@media (max-width: 1279.98px) {
+  .sf-nav--tight .sf-tab { padding-inline: 7px; }
+  .sf-nav--tight .sf-help { padding-left: 7px; }
+  .sf-nav--tight .sf-nav-work { margin-left: -7px; }
+}
 .sf-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .sf-notices { padding-top: 16px; display: flex; flex-direction: column; gap: 12px; }
@@ -175,6 +186,13 @@
 .sf-about ol { list-style: decimal; }
 .sf-about li + li { margin-top: 4px; }
 .sf-about a { color: var(--sf-link); text-decoration: underline; text-underline-offset: 2px; }
+/* v6: "↗" never wraps alone. The arrow's leading space sits inside its aria-hidden span (§7), so nowrap there
+   removes the break after that space, and the link's last word carries the arrow to the next line. */
+.sf-about a > [aria-hidden="true"] { white-space: nowrap; }
+/* v6: a button that does a link's job in About (AHP's What's new: no address to link to). It looks like
+   .sf-about a; focus comes from .sf-about :focus-visible. */
+.sf-about .sf-link { color: var(--sf-link); text-decoration: underline; text-underline-offset: 2px;
+  background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
 .sf-about .sf-mark { font-size: 0.6em; vertical-align: 0.4em; }
 .sf-about .sf-guides { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--sf-border); }
 .sf-about .sf-guide { display: flex; align-items: center; gap: 16px; margin: 0; padding: 12px 0; border-top: 1px solid var(--sf-border); }

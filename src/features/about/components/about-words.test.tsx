@@ -66,8 +66,8 @@ const EXPECTED: [string, string[]][] = [
 
 // The Help Center's two guides for Forecaster (spert-landing src/data/help.ts at 6792169), word for word.
 const GUIDE_ROWS = [
-  ['Quick Reference Guide', 'What Forecaster is and how it forecasts release dates from your sprint history with Monte Carlo simulation.', 'Open PDF ↗', ': Quick Reference Guide (opens in a new tab)'],
-  ['Connect AI User Guide', 'How to pair an AI assistant with a project so it can read your forecast and explain it.', 'Open PDF ↗', ': Connect AI User Guide (opens in a new tab)'],
+  ['Quick Reference Guide', 'What Forecaster is and how it forecasts release dates from your sprint history with Monte Carlo simulation.', 'Open PDF ↗', ' (Quick Reference Guide, opens in a new tab)'],
+  ['Connect AI User Guide', 'How to pair an AI assistant with a project so it can read your forecast and explain it.', 'Open PDF ↗', ' (Connect AI User Guide, opens in a new tab)'],
 ]
 
 describe('the About page’s words (v0.54.0)', () => {

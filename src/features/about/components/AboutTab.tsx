@@ -121,7 +121,7 @@ export function AboutTab() {
                 <h3 className="sf-guide-title">{guide.title}</h3>
                 <p className="sf-guide-text">{guide.description}</p>
               </div>
-              <NewTab href={guide.file} className="sf-guide-open" sr={`: ${guide.title} (opens in a new tab)`}>
+              <NewTab href={guide.file} className="sf-guide-open" sr={` (${guide.title}, opens in a new tab)`}>
                 Open PDF
               </NewTab>
             </li>
