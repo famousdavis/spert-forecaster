@@ -36,7 +36,7 @@ import {
   type ClaimedSession, type CreatedAt,
 } from '../lib/ai-session-record'
 import { holdSession, type LetGo } from '../lib/ai-session-lock'
-import { endServerSession, retryPendingAiTeardown, runServerTeardown } from '../lib/ai-session-teardown'
+import { endServerSession, isAiEndingNoted, retryPendingAiTeardown, runServerTeardown } from '../lib/ai-session-teardown'
 import {
   AI_CONSENT_KEY, AI_CONSENT_VERSION, AI_SESSION_CREATED_KEY, AI_SESSION_ID_KEY,
   HEARTBEAT_INTERVAL_MS, SESSION_TTL_MS, SNAPSHOT_DEBOUNCE_MS, START_LIMIT_MS,
@@ -168,8 +168,9 @@ export function useAiConnectivity(): UseAiConnectivityResult {
   // Rises at every stopSession, so a start that was waiting on the network knows
   // it was overtaken by a sign-out or Disconnect.
   const stopsRef = useRef(0)
-  // Suppresses a pending debounced snapshot write during teardown, so a timer
-  // that fires after the delete cannot re-create what consent just withdrew.
+  // Suppresses a pending debounced snapshot write while Read Mode is being turned
+  // off, so a timer that fires after the delete cannot re-create what consent just
+  // withdrew. An ending needs no such mark: it clears the timer and the active id.
   const tearingDownRef = useRef(false)
 
   // The resolved viewed project, mirrored into a ref. Effect C's 30-second
@@ -196,6 +197,11 @@ export function useAiConnectivity(): UseAiConnectivityResult {
     if (snapshotTimerRef.current) { clearTimeout(snapshotTimerRef.current); snapshotTimerRef.current = null }
     activeSessionIdRef.current = null
   }, [letGoOfSession])
+
+  /** The session an ending is about: this tab's, or else the stored one. */
+  const currentSessionId = useCallback(
+    () => activeSessionIdRef.current ?? localStorage.getItem(AI_SESSION_ID_KEY), [],
+  )
 
   // ── Effect B: the snapshot ────────────────────────────────────────────────
   const writeSnapshot = useCallback(() => {
@@ -393,27 +399,16 @@ export function useAiConnectivity(): UseAiConnectivityResult {
 
   // ── Teardown ──────────────────────────────────────────────────────────────
   // The server side lives in ../lib/ai-session-teardown (bounded + failure-aware,
-  // reused by AiTeardownBanner's retry). There the snapshot delete runs FIRST and
-  // is load-bearing: the rules put no condition on that delete, so it succeeds
-  // even after sign-out revokes credentials, and teardownAiSession is an onCall
-  // that never reads request.auth.
-  const teardown = useCallback(async (sessionId: string, deleteSession: boolean) => {
+  // reused by AiTeardownBanner's retry). Neither the snapshot delete nor
+  // teardownAiSession needs the user to be signed in.
+
+  /** Read Mode off: delete the snapshot only and keep the pairing. Bounded, so an unreachable backend cannot hang it. */
+  const deleteCopy = useCallback(async (sessionId: string) => {
     tearingDownRef.current = true
     if (snapshotTimerRef.current) { clearTimeout(snapshotTimerRef.current); snapshotTimerRef.current = null }
-    if (deleteSession) {
-      // Sign-out / Disconnect: forget the session in memory, then end it on the
-      // server (bounded). On failure endServerSession parks the session id so
-      // AiTeardownBanner warns the user and the teardown is retried, instead of
-      // the old console-only log; on success it clears any parked marker.
-      localTeardown()
-      await endServerSession(sessionId)
-    } else {
-      // Read-mode off: delete the snapshot only, keep the pairing — bounded too,
-      // so an unreachable backend cannot hang the toggle.
-      await runServerTeardown(sessionId, false)
-    }
+    await runServerTeardown(sessionId, false)
     tearingDownRef.current = false
-  }, [localTeardown])
+  }, [])
 
   // ── Start / resume ────────────────────────────────────────────────────────
   const startSession = useCallback(async (
@@ -507,15 +502,28 @@ export function useAiConnectivity(): UseAiConnectivityResult {
     }
   }, [letGoOfSession, subscribeSession, startHeartbeat, scheduleSnapshot])
 
+  // Sign-out and Disconnect. Everything up to the last line happens in the turn of
+  // the call, before a sign-out replaces the Firestore instance: the session is
+  // noted as ending, the server is asked, and this browser forgets the session. So
+  // no later load or start carries on with it, whatever the server answers.
   const stopSession = useCallback(async () => {
     stopsRef.current += 1
-    const sessionId = activeSessionIdRef.current ?? localStorage.getItem(AI_SESSION_ID_KEY)
-    if (sessionId) await teardown(sessionId, true)
-    localStorage.removeItem(AI_SESSION_ID_KEY)
+    const sessionId = currentSessionId()
+    localTeardown()
+    tearingDownRef.current = false
+    const ending = sessionId ? endServerSession(sessionId) : null
+    // Where the note could not be stored, the id alone stays. With no creation
+    // record it is never resumed, and the next load ends it.
+    const idStays = sessionId !== null && !isAiEndingNoted(sessionId)
+    if (!idStays) localStorage.removeItem(AI_SESSION_ID_KEY)
     localStorage.removeItem(AI_SESSION_CREATED_KEY)
     localStorage.removeItem(AI_CONSENT_KEY)
     setSessionState(NO_SESSION)
-  }, [teardown])
+    const ended = await ending
+    if (idStays && ended && localStorage.getItem(AI_SESSION_ID_KEY) === sessionId) {
+      localStorage.removeItem(AI_SESSION_ID_KEY)
+    }
+  }, [currentSessionId, localTeardown])
 
   const changePermissions = useCallback(async (consentRead: boolean): Promise<boolean> => {
     const sessionId = activeSessionIdRef.current
@@ -553,10 +561,10 @@ export function useAiConnectivity(): UseAiConnectivityResult {
       // pairing, and the heartbeat — gating the heartbeat on consentRead
       // would reproduce the very "browser looks disconnected" symptom it
       // exists to prevent.
-      await teardown(sessionId, false)
+      await deleteCopy(sessionId)
     }
     return updated
-  }, [scheduleSnapshot, teardown])
+  }, [scheduleSnapshot, deleteCopy])
 
   // ── Sign-out and cloud→local: delete the snapshot ─────────────────────────
   useEffect(() => {
@@ -566,19 +574,20 @@ export function useAiConnectivity(): UseAiConnectivityResult {
         // Call stopSession unconditionally — it reads the session id from
         // localStorage when none is active in memory, so a sign-out that races
         // resume-on-mount still ends the session (closes the early-return gap).
+        const ending = currentSessionId()
         void stopSession()
         // And every session an earlier teardown could not end.
-        void retryPendingAiTeardown()
+        void retryPendingAiTeardown(ending)
         return
       }
       // A storage-mode switch preserves the pairing; only the snapshot goes. This
-      // still needs an in-memory session (it passes the id to teardown).
+      // still needs an in-memory session (it passes the id to deleteCopy).
       const sessionId = activeSessionIdRef.current
       if (!sessionId) return
-      void teardown(sessionId, false)
+      void deleteCopy(sessionId)
     })
     return unsubscribe
-  }, [stopSession, teardown])
+  }, [currentSessionId, stopSession, deleteCopy])
 
   // ── Resume on mount ───────────────────────────────────────────────────────
   useEffect(() => {

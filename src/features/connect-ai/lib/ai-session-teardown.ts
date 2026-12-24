@@ -3,9 +3,10 @@
 // See LICENSE file in the project root for full license text.
 
 import { doc, deleteDoc } from 'firebase/firestore'
+import type { Firestore } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { db, functionsInstance } from '@/shared/firebase/config'
-import { AI_TEARDOWN_PENDING_KEY } from '../constants'
+import { AI_ENDING_KEY, AI_TEARDOWN_PENDING_KEY } from '../constants'
 
 // The bounded, failure-aware core of the Connect AI teardown. useAiConnectivity's
 // teardown runs the in-memory cleanup and then delegates the server side here, so
@@ -32,49 +33,71 @@ function notifyTeardownChanged(): void {
   }
 }
 
-/** Every session id parked for a later teardown retry, oldest first. */
-function pendingSessionIds(): string[] {
+/** The session ids stored under one of the two keys, oldest first. */
+function readIds(key: string): string[] {
   try {
-    return (localStorage.getItem(AI_TEARDOWN_PENDING_KEY) ?? '').split(',').filter(Boolean)
+    return (localStorage.getItem(key) ?? '').split(',').filter(Boolean)
   } catch {
     return []
   }
 }
 
+/** Store one id beside those already there. False when the browser refused the write. */
+function addId(key: string, sessionId: string): boolean {
+  const ids = readIds(key)
+  if (ids.includes(sessionId)) return true
+  try {
+    localStorage.setItem(key, [...ids, sessionId].join(','))
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Remove one id, leaving the others. False when it was not there. */
+function removeId(key: string, sessionId: string): boolean {
+  const ids = readIds(key)
+  if (!ids.includes(sessionId)) return false
+  const rest = ids.filter((id) => id !== sessionId)
+  try {
+    if (rest.length === 0) localStorage.removeItem(key)
+    else localStorage.setItem(key, rest.join(','))
+  } catch {
+    // no localStorage
+  }
+  return true
+}
+
 /** The oldest session id parked for a later teardown retry, or null. */
 export function getPendingAiTeardownSessionId(): string | null {
-  return pendingSessionIds()[0] ?? null
+  return readIds(AI_TEARDOWN_PENDING_KEY)[0] ?? null
 }
 
 /** Whether this session is parked for a later teardown retry. */
 export function isAiTeardownPending(sessionId: string): boolean {
-  return pendingSessionIds().includes(sessionId)
+  return readIds(AI_TEARDOWN_PENDING_KEY).includes(sessionId)
 }
 
-/** Park a session beside any already parked: each one still has to be ended. */
-function addPendingAiTeardown(sessionId: string): void {
-  if (!isAiTeardownPending(sessionId)) {
-    try {
-      localStorage.setItem(AI_TEARDOWN_PENDING_KEY, [...pendingSessionIds(), sessionId].join(','))
-    } catch {
-      // no localStorage
-    }
-  }
-  notifyTeardownChanged()
+/** Whether a later load will find this session among those still to be ended. */
+export function isAiEndingNoted(sessionId: string): boolean {
+  return readIds(AI_ENDING_KEY).includes(sessionId) || isAiTeardownPending(sessionId)
 }
 
-/** Unpark one session, leaving the others. */
-function removePendingAiTeardown(sessionId: string): void {
-  const rest = pendingSessionIds().filter((id) => id !== sessionId)
-  if (rest.length === 0) {
-    clearPendingAiTeardown()
+/**
+ * Record what one request to end a session came to. Several may run for one id
+ * (another tab, a retry), and one success settles it: a request that fails later
+ * finds the id no longer noted and parks nothing. An id that cannot be parked
+ * stays noted, so the next load still finds it.
+ */
+function settleEnding(sessionId: string, ended: boolean): void {
+  if (ended) {
+    removeId(AI_ENDING_KEY, sessionId)
+    if (removeId(AI_TEARDOWN_PENDING_KEY, sessionId)) notifyTeardownChanged()
     return
   }
-  try {
-    localStorage.setItem(AI_TEARDOWN_PENDING_KEY, rest.join(','))
-  } catch {
-    // no localStorage
-  }
+  if (!readIds(AI_ENDING_KEY).includes(sessionId)) return
+  if (addId(AI_TEARDOWN_PENDING_KEY, sessionId)) removeId(AI_ENDING_KEY, sessionId)
+  notifyTeardownChanged()
 }
 
 /** Forget every parked session (the banner's Dismiss). */
@@ -105,20 +128,34 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   })
 }
 
+/** Delete the Read-mode snapshot. Never throws: the server's teardown removes it as well. */
+async function deleteSnapshot(database: Firestore, sessionId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(database, SESSIONS_COL, sessionId, 'snapshot', 'current'))
+  } catch {
+    // non-fatal
+  }
+}
+
 /**
- * The bounded server-side teardown. Deletes the Read-mode snapshot and, when
- * `deleteSession`, calls the `teardownAiSession` Cloud Function (which deletes
- * the ops, snapshot and session doc). The deleteDoc runs FIRST and is
- * load-bearing: the rules put no condition on deleting a snapshot (only on
- * creating or updating one), so it succeeds even after sign-out revokes
- * credentials, and again after the session itself is gone. The WHOLE thing is
- * bounded by one timeout — a Firestore write does not resolve while the backend
- * is unreachable, and navigator.onLine can be true when it still is (captive
- * portal, dropped VPN, proxy), so an unbounded delete would hang sign-out.
+ * The bounded server-side teardown.
+ *
+ * Read Mode off (`deleteSession` false) deletes only the snapshot, and waits for it.
+ *
+ * Ending the session calls the `teardownAiSession` Cloud Function, which deletes
+ * the session document, then the ops and the snapshot. The snapshot delete is asked
+ * for first, so that the copy can go even where the call fails (the rules put no
+ * condition on it), but the call never waits for it: at a sign-out the Firestore
+ * instance is replaced in the same turn, and a write still on its way then never
+ * settles.
+ *
+ * Both are bounded by one timeout — a request may not settle while the backend is
+ * unreachable, and navigator.onLine can be true when it still is (captive portal,
+ * dropped VPN, proxy).
  *
  * @param sessionId The anonymous session id.
- * @param deleteSession True to end the session (sign-out); false for Read-mode
- *   off, which deletes only the snapshot and keeps the pairing.
+ * @param deleteSession True to end the session (sign-out, Disconnect); false for
+ *   Read-mode off, which deletes only the snapshot and keeps the pairing.
  * @returns True on a confirmed server teardown.
  */
 export async function runServerTeardown(sessionId: string, deleteSession: boolean): Promise<boolean> {
@@ -126,21 +163,14 @@ export async function runServerTeardown(sessionId: string, deleteSession: boolea
   const fns = functionsInstance
   if (!database) return false
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return false
+  const run = async () => {
+    const snapshotDeleted = deleteSnapshot(database, sessionId)
+    if (!deleteSession) return snapshotDeleted
+    if (!fns) throw new Error('functions-unavailable')
+    await httpsCallable(fns, 'teardownAiSession')({ sessionId })
+  }
   try {
-    await withTimeout(
-      (async () => {
-        try {
-          await deleteDoc(doc(database, SESSIONS_COL, sessionId, 'snapshot', 'current'))
-        } catch {
-          // non-fatal — the Cloud Function removes the snapshot as well
-        }
-        if (deleteSession) {
-          if (!fns) throw new Error('functions-unavailable')
-          await httpsCallable(fns, 'teardownAiSession')({ sessionId })
-        }
-      })(),
-      TEARDOWN_TIMEOUT_MS,
-    )
+    await withTimeout(run(), TEARDOWN_TIMEOUT_MS)
     return true
   } catch (err) {
     if (deleteSession) {
@@ -156,36 +186,36 @@ export async function runServerTeardown(sessionId: string, deleteSession: boolea
 
 /**
  * End a session on the server (sign-out, Disconnect, or a stored session this
- * browser will not resume) and manage the retry marker: clear it on success (only
- * for the session actually ended, so a later teardown of another session cannot
- * drop a parked retry), park it on failure so AiTeardownBanner can warn the user
- * and the teardown can be retried.
+ * browser will not resume). The id is noted before anything is asked, in the same
+ * turn as this call, so a page closed before the answer leaves it for the next
+ * load. A failure parks it, so AiTeardownBanner can warn the user and the teardown
+ * can be retried.
  *
  * @param sessionId The session to end.
  * @returns True when the server session was confirmed ended.
  */
 export async function endServerSession(sessionId: string): Promise<boolean> {
-  const ok = await runServerTeardown(sessionId, true)
-  if (!ok) addPendingAiTeardown(sessionId)
-  else if (isAiTeardownPending(sessionId)) removePendingAiTeardown(sessionId)
-  return ok
+  addId(AI_ENDING_KEY, sessionId)
+  const ended = await runServerTeardown(sessionId, true)
+  settleEnding(sessionId, ended)
+  return ended
 }
 
 /**
- * Retry every parked teardown (next load, when the browser is back online, and at
- * a sign-in or sign-out).
+ * Retry every teardown that failed or was never answered (next load, when the
+ * browser is back online, and at a sign-in or sign-out). What cannot be ended now is
+ * parked, so the user is told.
  *
- * @returns True when there is nothing left pending.
+ * @param except A session the caller is ending itself.
+ * @returns True when nothing it tried is left.
  */
-export async function retryPendingAiTeardown(): Promise<boolean> {
-  const ids = pendingSessionIds()
-  if (ids.length === 0) return true
-  if (!db || !functionsInstance) return false
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false
-  const ended = await Promise.all(ids.map(async (id) => {
-    const ok = await runServerTeardown(id, true)
-    if (ok) removePendingAiTeardown(id)
-    return ok
+export async function retryPendingAiTeardown(except: string | null = null): Promise<boolean> {
+  const ids = new Set([...readIds(AI_TEARDOWN_PENDING_KEY), ...readIds(AI_ENDING_KEY)])
+  if (except) ids.delete(except)
+  const results = await Promise.all([...ids].map(async (id) => {
+    const ended = await runServerTeardown(id, true)
+    settleEnding(id, ended)
+    return ended
   }))
-  return ended.every(Boolean)
+  return results.every(Boolean)
 }
