@@ -27,6 +27,14 @@ export const AI_CONSENT_KEY = 'spert_forecaster_ai_consent'
  */
 export const AI_TEARDOWN_PENDING_KEY = 'spert_forecaster_ai_teardown_pending'
 
+/**
+ * Sessions the server is being asked to end, with no answer yet: ids only,
+ * separated by commas. Written before the request, so a page closed during it
+ * leaves the next load something to finish. Apart from AI_TEARDOWN_PENDING_KEY,
+ * because the notice shows whatever is there, in every tab.
+ */
+export const AI_ENDING_KEY = 'spert_forecaster_ai_ending'
+
 /** Bump when the consent copy changes materially enough to need re-acceptance. */
 export const AI_CONSENT_VERSION = 1
 
