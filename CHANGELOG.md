@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.57.2 - 2026-12-24
+
+### Fixed
+- Signing out of SPERT® Forecaster, or pressing Disconnect, ends an open AI session straight away. So does signing out in another tab, or signing in as someone else.
+
 ## v0.57.1 - 2026-12-23
 
 ### Fixed
