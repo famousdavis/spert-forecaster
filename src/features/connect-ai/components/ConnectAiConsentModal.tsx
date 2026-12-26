@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { AI_PRIVACY_URL } from '../constants'
+import { TOS_URL } from '@/features/auth/lib/tos'
 import { modalSurfaceProps } from '@/shared/lib/modal-surface'
 import { useDialogFocus } from '@/shared/hooks/useDialogFocus'
 import { useScrollLock } from '@/shared/hooks/useScrollLock'
@@ -102,21 +103,35 @@ export function ConnectAiConsentModal({
           <ul className="list-disc space-y-1 pl-5 text-spert-text-muted dark:text-gray-400">
             <li>Only the project you currently have open is uploaded.</li>
             <li>
-              The copy is deleted when you disconnect, turn Read Mode off, or
-              sign out.
+              The copy is deleted when you disconnect, turn Read Mode off, sign
+              in or sign out. If the relay server cannot be reached at that
+              moment, it is deleted later.
             </li>
             <li>
-              This happens whether your storage setting is Local or Cloud —
-              Read Mode uploads regardless.
+              Read Mode uploads the copy whether or not you are signed in.
             </li>
             <li>
-              The pairing stops being readable seven days after your last
-              activity, and is deleted shortly after.
+              The connection expires seven days after it was last used, and 30
+              days after you connected at the latest. The copy is deleted soon
+              after.
             </li>
           </ul>
         </div>
 
-        <div className="mt-6 flex items-center justify-between gap-4">
+        <p className="mt-6 text-xs text-spert-text-muted dark:text-gray-400">
+          By pressing Connect, you agree to the{' '}
+          <a
+            href={TOS_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-xs text-blue-600 hover:underline dark:text-blue-400"
+          >
+            Terms of Service
+          </a>
+          .
+        </p>
+
+        <div className="mt-3 flex items-center justify-between gap-4">
           <a
             href={AI_PRIVACY_URL}
             target="_blank"

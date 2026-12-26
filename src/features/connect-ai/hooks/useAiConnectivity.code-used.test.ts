@@ -102,7 +102,7 @@ const used = (view: View) => view.result.current.sessionState.codeUsed
 function storeSession(data: Data = {}) {
   localStorage.setItem(AI_SESSION_ID_KEY, 'old')
   localStorage.setItem(AI_SESSION_CREATED_KEY, JSON.stringify({ id: 'old', ...CREATED }))
-  localStorage.setItem(AI_CONSENT_KEY, JSON.stringify({ version: 1, date: T, read: false }))
+  localStorage.setItem(AI_CONSENT_KEY, JSON.stringify({ version: 2, date: T, read: false }))
   relay.docs.set('anonymous_sessions/old', { createdAt: CREATED, consentRead: false, ...data })
 }
 

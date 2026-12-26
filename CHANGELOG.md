@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.57.3 - 2026-12-28
+
+### Changed
+- If a SPERT® Forecaster tab has been open since before this release, reload it.
+- **When you sign in, SPERT® Forecaster asks you to accept the new Terms of Service and Privacy Policy, effective December 31, 2026.** If you're already signed in and haven't accepted them, it signs you out the next time you open it, so that you can accept them when you sign in again.
+- The Connect AI window now says that by pressing Connect, you agree to the Terms of Service. It asks for your consent once more.
+- If SPERT® Forecaster can't end a Connect AI session, the message now gives both limits: seven days after the session was last used, and 30 days after you connected at the latest.
+- In Settings, the hint for the export Identifier is now "e.g., team name".
+- The Connect AI window now says that the copy of your project is also deleted when you sign in, and that the connection expires 30 days after you connected at the latest.
+
 ## v0.57.2 - 2026-12-24
 
 ### Fixed

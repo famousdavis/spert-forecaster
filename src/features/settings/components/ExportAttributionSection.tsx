@@ -53,7 +53,7 @@ export function ExportAttributionSection({ waiting = null }: { waiting?: ReactNo
             value={exportId}
             disabled={locked}
             onChange={(e) => setExportId(e.target.value)}
-            placeholder="e.g., student ID, email, or team name"
+            placeholder="e.g., team name"
             maxLength={100}
             className={`${selectClass} w-full max-w-[400px]`}
           />
