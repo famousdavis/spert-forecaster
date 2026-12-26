@@ -101,7 +101,10 @@ export function ConnectAiConsentModal({
           </label>
 
           <ul className="list-disc space-y-1 pl-5 text-spert-text-muted dark:text-gray-400">
-            <li>Only the project you currently have open is uploaded.</li>
+            <li>
+              Only the project you have open is uploaded. If you open another,
+              it replaces the copy and is shared instead.
+            </li>
             <li>
               The copy is deleted when you disconnect, turn Read Mode off, sign
               in or sign out. If the relay server cannot be reached at that

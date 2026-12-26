@@ -26,7 +26,7 @@ const WORDS = [
   'The connection is read-only. The AI cannot change anything in SPERT\u00a0Forecaster.',
   'Read Mode',
   "Upload a copy of the currently open project to SPERT's cloud so the assistant can read it. Without this, the assistant can still explain how forecasting works, but cannot see your data. You can turn Read Mode off at any time, which deletes the uploaded copy.",
-  'Only the project you currently have open is uploaded.',
+  'Only the project you have open is uploaded. If you open another, it replaces the copy and is shared instead.',
   'The copy is deleted when you disconnect, turn Read Mode off, sign in or sign out. If the relay server cannot be reached at that moment, it is deleted later.',
   'Read Mode uploads the copy whether or not you are signed in.',
   'The connection expires seven days after it was last used, and 30 days after you connected at the latest. The copy is deleted soon after.',
