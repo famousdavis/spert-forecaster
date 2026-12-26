@@ -35,8 +35,15 @@ export const AI_TEARDOWN_PENDING_KEY = 'spert_forecaster_ai_teardown_pending'
  */
 export const AI_ENDING_KEY = 'spert_forecaster_ai_ending'
 
-/** Bump when the consent copy changes materially enough to need re-acceptance. */
-export const AI_CONSENT_VERSION = 1
+/**
+ * Bump when the consent copy changes materially enough to need re-acceptance.
+ *
+ * 2 (v0.57.3): the consent window now says that by pressing Connect you agree to
+ * the Terms of Service, and says more exactly when the copy is deleted and when
+ * the connection expires. A choice recorded under 1 was made without those words,
+ * so it no longer counts: Read Mode reads as off until it is chosen again.
+ */
+export const AI_CONSENT_VERSION = 2
 
 /** Firestore's document limit is 1 MB; 900 KB leaves headroom for metadata. */
 export const SNAPSHOT_BYTE_BUDGET = 900_000

@@ -291,7 +291,7 @@ describe('teardown', () => {
     // Do NOT startSession: resume-on-mount sees the default getDoc (exists:false)
     // and returns, so activeSessionIdRef stays null — the resume-on-mount race.
     localStorage.setItem(AI_SESSION_ID_KEY, 'stored-sess')
-    localStorage.setItem(AI_CONSENT_KEY, JSON.stringify({ version: 1, read: true }))
+    localStorage.setItem(AI_CONSENT_KEY, JSON.stringify({ version: 2, read: true }))
     renderHook(() => useAiConnectivity())
 
     await act(async () => {
