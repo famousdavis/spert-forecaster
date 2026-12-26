@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.57.3 - 2026-12-28
+## v0.57.3 - 2026-12-26
 
 ### Changed
 - If a SPERT® Forecaster tab has been open since before this release, reload it.
