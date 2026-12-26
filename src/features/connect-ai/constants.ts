@@ -41,7 +41,7 @@ export const AI_ENDING_KEY = 'spert_forecaster_ai_ending'
  * 2 (v0.57.3): the consent window now says that by pressing Connect you agree to
  * the Terms of Service, and says more exactly when the copy is deleted and when
  * the connection expires. A choice recorded under 1 was made without those words,
- * so it no longer counts: Read Mode reads as off, and a new connection asks again.
+ * so it no longer counts: Read Mode reads as off until it is chosen again.
  */
 export const AI_CONSENT_VERSION = 2
 

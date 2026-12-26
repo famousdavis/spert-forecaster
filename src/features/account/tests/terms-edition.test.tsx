@@ -86,16 +86,18 @@ afterEach(() => {
   setGoHome(null)
 })
 
-/** Open the app in a browser where this person was signed in. */
+const accountWindow = <AccountDialog open onClose={() => {}} returnFocusTo={() => null} />
+
+/** Open the app in a browser where this person was signed in, with the Account window (it holds the Terms window) open. */
 async function openSignedIn(stored: string | null) {
   if (stored !== null) localStorage.setItem(STORED, stored)
-  await page.load(true)
+  await page.load(true, accountWindow)
   await page.report(A)
 }
 
 /** Open the Account dialog signed out and choose Google. */
 async function chooseGoogle() {
-  await page.load(false, <AccountDialog open onClose={() => {}} returnFocusTo={() => null} />)
+  await page.load(false, accountWindow)
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: /google/i })) })
   await settle()
 }
@@ -143,6 +145,8 @@ describe('a person whose record already names the December 31 editions', () => {
     await openSignedIn(stored)
     expect([ctx.current!.status, ctx.current!.user?.uid, H.signOut.mock.calls.length, ctx.current!.notice])
       .toEqual(['signedIn', 'uid-A', 0, null])
+    // The Account window shows the person, and no Terms window is over it.
+    expect([screen.queryByText('uid-A@example.com') !== null, terms()]).toEqual([true, null])
     expect([localStorage.getItem(STORED), H.writes, H.record]).toEqual([NEW, [], onRecord(NEW)])
   })
 

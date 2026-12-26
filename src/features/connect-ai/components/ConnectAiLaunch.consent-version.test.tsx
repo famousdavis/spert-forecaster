@@ -116,12 +116,23 @@ describe('a choice recorded under consent version 1', () => {
     expect([control().textContent, readModeWrites(), copyDeletes(), uploads() > 0]).toEqual(['AI', [], 0, true])
   })
 
-  it('with a live session: a press opens the panel; after Disconnect, the next press asks again', async () => {
-    await loadPage(1, liveSession())
+  it.each([
+    ['1: the panel shows Read Mode off', 1, false],
+    ['2 (CONTROL): the panel shows Read Mode on', 2, true],
+  ])('with a live session and a record of version %s', async (_name, version, shown) => {
+    await loadPage(version, liveSession())
     await press(control())
-    expect([panel() !== null, consent()]).toEqual([true, null])
+    expect(within(panel()!).getByRole<HTMLInputElement>('checkbox').checked).toBe(shown)
+  })
+})
+
+describe('Disconnect removes the recorded choice, whatever its version', () => {
+  it.each([1, 2])('recorded under version %i: the next press asks, and starts nothing before the answer', async (version) => {
+    await loadPage(version, liveSession())
+    await press(control())
     await press(within(panel()!).getByRole('button', { name: 'Disconnect' }))
     await press(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Disconnect' }))
+    expect(localStorage.getItem(CONSENT)).toBeNull()
     await press(control())
     expect([consent() !== null, sessionsCreated()]).toEqual([true, 0])
   })
