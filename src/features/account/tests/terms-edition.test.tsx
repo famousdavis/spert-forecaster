@@ -16,6 +16,8 @@ const H = vi.hoisted(() => ({
   record: null as Record<string, unknown> | null,
   /** Every write to that record: the data and the options. */
   writes: [] as { data: Record<string, unknown>; options: unknown }[],
+  /** The record cannot be read (offline). */
+  unreadable: false,
 }))
 
 vi.mock('firebase/auth', () => ({
@@ -29,6 +31,7 @@ vi.mock('firebase/firestore', () => ({
   doc: (_db: unknown, col: string, id: string) => ({ path: `${col}/${id}` }),
   getDoc: async (ref: { path: string }) => {
     if (ref.path !== 'users/uid-A') throw new Error(`unexpected read of ${ref.path}`)
+    if (H.unreadable) throw new Error('unavailable')
     return { exists: () => H.record !== null, data: () => H.record }
   },
   setDoc: async (ref: { path: string }, data: Rec, options?: unknown) => {
@@ -55,6 +58,8 @@ import { fakeSignOut } from './acctFake'
 const OLD = '10-26-2026'
 const NEW = '12-31-2026'
 const STORED = 'spert_tos_accepted_version'
+/** The note that an acceptance given here is still to be written to the record: whose it is, and of which edition. */
+const OWED = 'spert_acct:tosPending'
 const A = user('uid-A')
 const page = makePage(() => H.listener)
 const terms = () => screen.queryByRole('dialog', { name: 'Enable Cloud Storage' })
@@ -72,6 +77,7 @@ beforeEach(() => {
   setCandidates(null)
   H.record = null
   H.writes = []
+  H.unreadable = false
   H.signOut.mockReset().mockImplementation(fakeSignOut(() => H.listener))
   // The popup reports the person to the listener before it resolves, as Firebase does.
   H.popup.mockReset().mockImplementation(async () => { void H.listener!(A); return A })
@@ -155,5 +161,39 @@ describe('a person whose record already names the December 31 editions', () => {
     await chooseGoogle()
     await acceptTerms() // before the popup nobody is known, so the window is shown here
     expect([ctx.current!.status, H.writes, H.record]).toEqual(['signedIn', [], onRecord(NEW)])
+  })
+})
+
+describe('a record that cannot be read', () => {
+  it('lets the person in and stores no acceptance, so the next open that can read it asks', async () => {
+    H.record = onRecord(OLD)
+    H.unreadable = true
+    await openSignedIn(OLD)
+    expect([ctx.current!.status, localStorage.getItem(STORED), H.writes]).toEqual(['signedIn', OLD, []])
+
+    H.unreadable = false
+    await openSignedIn(null) // what this browser stores is left as it was
+    expect([ctx.current!.status, ctx.current!.notice?.kind, H.writes, H.record]).toEqual(['signedOut', 'terms', [], onRecord(OLD)])
+  })
+})
+
+describe('an acceptance given here and not yet on record', () => {
+  it.each([
+    ['of the October 26 editions', JSON.stringify({ uid: 'uid-A', version: OLD })],
+    ['of the December 31 editions, by someone else', JSON.stringify({ uid: 'uid-B', version: NEW })],
+    ['that names no person and no edition', '*'],
+  ])('%s: does not count, and is not written', async (_name, owed) => {
+    H.record = onRecord(OLD)
+    localStorage.setItem(OWED, owed)
+    await openSignedIn(OLD)
+    expect([ctx.current!.status, ctx.current!.notice?.kind, H.writes, H.record]).toEqual(['signedOut', 'terms', [], onRecord(OLD)])
+  })
+
+  it('CONTROL — of the December 31 editions, by this person: counts, and is written', async () => {
+    H.record = onRecord(OLD)
+    localStorage.setItem(OWED, JSON.stringify({ uid: 'uid-A', version: NEW }))
+    await openSignedIn(OLD)
+    expect([ctx.current!.status, ctx.current!.notice, localStorage.getItem(OWED)]).toEqual(['signedIn', null, null])
+    expect(H.record).toEqual({ ...onRecord(NEW), acceptedAt: 'ts' })
   })
 })
