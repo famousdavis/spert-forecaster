@@ -125,7 +125,7 @@ function seedStored(record: unknown) {
     createdAt: { ...CREATED }, consentRead: true, expiresAt: { toDate: () => new Date(Date.now() + 3_600_000) },
   })
   localStorage.setItem(ID_KEY, OLD)
-  localStorage.setItem(CONSENT_KEY, JSON.stringify({ version: 1, date: T, read: true }))
+  localStorage.setItem(CONSENT_KEY, JSON.stringify({ version: 2, date: T, read: true }))
   if (record !== null) localStorage.setItem(CREATED_KEY, typeof record === 'string' ? record : JSON.stringify(record))
 }
 async function loadPage() {

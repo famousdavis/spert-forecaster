@@ -82,8 +82,9 @@ export function AiTeardownBanner() {
           Forecaster could not reach the server to end your Connect AI session.
           Until it does, a paired AI assistant can still read your last-open
           project. Forecaster keeps trying whenever you are online, and you can
-          retry now with Try again. Otherwise the session ends on its own within
-          7 days.
+          retry now with Try again. Otherwise the session ends on its own: seven
+          days after it was last used, and 30 days after you connected at the
+          latest.
         </p>
       </div>
       <div className="flex flex-col items-end gap-1 flex-shrink-0">

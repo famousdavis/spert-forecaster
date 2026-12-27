@@ -321,7 +321,8 @@ describe('randomTriangular', () => {
     // Triangular(10, 50, 90): mean = (10+50+90)/3 = 50
     const samples = Array.from({ length: 10000 }, () => randomTriangular(10, 50, 90))
     const avg = mean(samples)
-    expect(avg).toBeCloseTo(50, 0)
+    // The mean of 10,000 samples has a standard error of about 0.163, so a margin of 1 is six of them.
+    expect(Math.abs(avg - 50)).toBeLessThan(1)
   })
 
   it('handles mode at lower bound', () => {

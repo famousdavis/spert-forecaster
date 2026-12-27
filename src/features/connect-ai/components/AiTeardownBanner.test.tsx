@@ -53,7 +53,7 @@ describe('AiTeardownBanner', () => {
     // Known-bad: "Signing out could not reach…" after a failed Disconnect.
     expect(screen.queryByText(/sign(ing|ed)?[ -]?out/i)).toBeNull()
     expect(screen.getByText(/keeps trying whenever you are online/i)).toBeTruthy()
-    expect(screen.getByText(/ends on its own within 7 days/i)).toBeTruthy()
+    expect(screen.getByText(/ Otherwise the session ends on its own: seven days after it was last used, and 30 days after you connected at the latest\.$/)).toBeTruthy()
     expect(screen.getByRole('button', { name: /try again/i })).toBeTruthy()
     // NOT the false "reconnect then Disconnect ends it at once" claim.
     expect(screen.queryByText(/reconnect/i)).toBeNull()
