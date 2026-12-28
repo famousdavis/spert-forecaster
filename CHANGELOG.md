@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.57.4 - 2026-12-27
+
+A maintenance release: updates to the packages SPERT® Forecaster is built and tested with. How the app works and how it forecasts haven't changed.
+
+### Changed
+- **The libraries behind the screens and charts are updated.** React goes to 19.3.1, the chart library Recharts to 3.10.1, the pop-up message library Sonner to 2.0.8, tailwind-merge to 3.7.0, and Tailwind CSS, which builds the stylesheet, to 4.3.3. Recharts brings a new major version of its own helper package Immer (10 to 11).
+- In the Probability Distribution Histogram, the bars are drawn about a pixel wider. Their heights and values are the same.
+- The type definitions for React (19.3.0) and Node.js (24.19.2) are updated too. tw-animate-css stays at 1.4.0, now as an exact version.
+
+### Security
+- **es-toolkit 1.49.0 → 1.53.1 fixes one high-severity advisory (GHSA-mc5p-3gj7-h877).** The flaw is in a text-template function that SPERT® Forecaster doesn't include or call, so the app was not exposed. Recharts uses other parts of es-toolkit. This version was taken 58 days after it was published, two days short of the SPERT® Suite's 60-day waiting period, as an approved exception for convenience.
+- **Updates to the testing and code-checking tools fix 19 more advisories.** They are Vitest 4.1.12, undici 7.30.1, zod 4.6.7, fast-uri 3.1.9 and qs 6.17.1. None of these tools is part of the app you use. To allow the qs fix, typed-rest-client, which the mutation-testing tool Stryker uses, is held at 2.3.0.
+- Known advisories across everything the project uses go from 38 to 18, and none is new. Of those 18, 11 are in packages installed with the app: 10 through Firebase and 1 through the image library that Next.js brings. The app doesn't use the affected code in any of them. The other 7 are in development tools. They are waiting for a fixed version to finish the 60-day waiting period, or for a fix the project can take.
+
 ## v0.57.3 - 2026-12-26
 
 ### Changed
