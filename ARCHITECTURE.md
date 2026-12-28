@@ -6,7 +6,7 @@ SPERT® (Statistical PERT®) — Agile Release Forecasting with Monte Carlo Simu
 
 - **Framework**: Next.js 16.1.6 (App Router, Turbopack)
 - **Language**: TypeScript 5.9
-- **UI**: React 19.2.4, Tailwind CSS 4.x, shadcn/ui
+- **UI**: React 19.3.1, Tailwind CSS 4.x, shadcn/ui
 - **Charts**: Recharts 3.x
 - **State**: Zustand 5.x with localStorage persistence
 - **Cloud**: Firebase 12.x (optional — Firestore, Auth, Google/Microsoft OAuth)
